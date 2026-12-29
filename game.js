@@ -87,6 +87,8 @@
     dryTimeLeft: 60,
     level: 1,
     activeLane: "left", // "left" | "right" in Level 2
+    alertLevel: 0, // 0..100 noise alert in Level 2
+    sentries: [],
     level2Unlocked: false,
     maxMistakes: 3,
     levelQueue: [],
@@ -197,6 +199,9 @@
 
   function adjustCaliperWidth(delta) {
     state.caliper.targetSpan = clampCaliper(state.caliper.targetSpan + delta);
+    if (state.level === 2 && state.mode === "playing") {
+      state.alertLevel = Math.min(100, state.alertLevel + Math.abs(delta) * 0.65);
+    }
     updateHUD();
   }
 
@@ -268,11 +273,26 @@
     updateHUD();
   }
 
+  function initSentries() {
+    const { width } = state;
+    state.sentries = [
+      { x: width * 0.28, dir: 1, speed: 62, minX: width * 0.14, maxX: width * 0.46, phase: 0 },
+      { x: width * 0.72, dir: -1, speed: 68, minX: width * 0.54, maxX: width * 0.86, phase: 1.8 },
+    ];
+    state.alertLevel = 0;
+  }
+
   function startLevel(levelNum) {
     state.mode = "playing";
     state.level = levelNum;
     state.activeLane = "left";
     state.caliper.pivotX = levelNum === 2 ? state.width * 0.3 : state.width * 0.5;
+    if (levelNum === 2) {
+      initSentries();
+    } else {
+      state.sentries = [];
+      state.alertLevel = 0;
+    }
     state.score = 0;
     state.precision = null;
     state.mistakes = 0;
@@ -753,7 +773,29 @@
     if (state.keys.shrink || state.keys.grow) {
       const dir = (state.keys.grow ? 1 : 0) - (state.keys.shrink ? 1 : 0);
       state.caliper.targetSpan = clampCaliper(state.caliper.targetSpan + dir * adjustRate * dt);
+      if (state.level === 2 && state.mode === "playing") {
+        state.alertLevel = Math.min(100, state.alertLevel + dt * 28);
+      }
       updateHUD();
+    } else if (state.level === 2 && state.alertLevel > 0) {
+      state.alertLevel = Math.max(0, state.alertLevel - dt * 16);
+    }
+
+    // Update patrolling sentries in Level 2
+    if (state.level === 2 && state.mode === "playing") {
+      const alerted = state.alertLevel >= 65;
+      for (const s of state.sentries) {
+        const mult = alerted ? 1.85 : 1;
+        s.x += s.dir * s.speed * mult * dt;
+        s.phase += dt * (alerted ? 9 : 4.8);
+        if (s.x <= s.minX) {
+          s.x = s.minX;
+          s.dir = 1;
+        } else if (s.x >= s.maxX) {
+          s.x = s.maxX;
+          s.dir = -1;
+        }
+      }
     }
 
     // Smoothly ease caliper span toward target
@@ -1485,11 +1527,122 @@
     ctx.restore();
   }
 
+  function drawSentries() {
+    if (state.level !== 2 || state.sentries.length === 0) return;
+
+    const groundY = state.height * 0.84;
+    const alerted = state.alertLevel >= 65;
+
+    ctx.save();
+
+    // Compact Noise Alert gauge centered on the walkway floor
+    const barW = 140;
+    const barH = 8;
+    const barX = state.width * 0.5 - barW * 0.5;
+    const barY = groundY - 62;
+    ctx.fillStyle = "rgba(32, 24, 18, 0.72)";
+    ctx.beginPath();
+    ctx.roundRect(barX - 4, barY - 14, barW + 8, barH + 18, 5);
+    ctx.fill();
+
+    ctx.font = '700 9px Georgia, "Times New Roman", serif';
+    ctx.textAlign = "center";
+    ctx.fillStyle = alerted ? "#f08a6c" : "#e2c275";
+    ctx.fillText(alerted ? "SENTRIES ALERTED!" : "NOISE LEVEL", state.width * 0.5, barY - 4);
+
+    ctx.fillStyle = "rgba(255, 248, 232, 0.16)";
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = alerted ? "#b5543a" : "#c49a45";
+    ctx.fillRect(barX, barY, barW * (state.alertLevel / 100), barH);
+
+    // Draw each patrolling sentry
+    for (const s of state.sentries) {
+      const bob = Math.abs(Math.sin(s.phase)) * 2.5;
+      ctx.save();
+      ctx.translate(s.x, groundY - bob);
+      ctx.scale(s.dir, 1);
+
+      // Alerted lantern glow
+      if (alerted) {
+        const glow = ctx.createRadialGradient(0, -34, 4, 0, -34, 34);
+        glow.addColorStop(0, "rgba(181, 84, 58, 0.42)");
+        glow.addColorStop(1, "rgba(181, 84, 58, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, -34, 34, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Shadow
+      ctx.fillStyle = "rgba(20, 14, 10, 0.35)";
+      ctx.beginPath();
+      ctx.ellipse(0, bob + 1, 13, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Spear shaft & tip
+      ctx.strokeStyle = "#4d321c";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(10, -4);
+      ctx.lineTo(12, -52);
+      ctx.stroke();
+      ctx.fillStyle = "#b8c4ce";
+      ctx.beginPath();
+      ctx.moveTo(12, -62);
+      ctx.lineTo(16, -50);
+      ctx.lineTo(8, -50);
+      ctx.closePath();
+      ctx.fill();
+
+      // Cloak & armored torso
+      ctx.fillStyle = alerted ? "#8f3224" : "#3a4552";
+      ctx.beginPath();
+      ctx.roundRect(-9, -36, 18, 22, 4);
+      ctx.fill();
+
+      // Boots
+      ctx.strokeStyle = "#2b211a";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-4, -14);
+      ctx.lineTo(-4 - Math.sin(s.phase) * 5, -2);
+      ctx.moveTo(4, -14);
+      ctx.lineTo(4 + Math.sin(s.phase) * 5, -2);
+      ctx.stroke();
+
+      // Head & steel morion helmet
+      ctx.fillStyle = "#e6c39c";
+      ctx.beginPath();
+      ctx.arc(0, -44, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#6c7680";
+      ctx.beginPath();
+      ctx.arc(0, -47, 9, Math.PI, 0);
+      ctx.fill();
+      ctx.fillRect(-11, -48, 22, 3);
+
+      // Exclamation alert icon
+      if (alerted) {
+        ctx.scale(s.dir, 1);
+        ctx.fillStyle = "#f08a6c";
+        ctx.font = '800 18px Georgia, "Times New Roman", serif';
+        ctx.textAlign = "center";
+        ctx.fillText("!", 0, -64);
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
   function render() {
     drawDomeArchitecture();
     drawScaffold();
     drawRipples();
     drawParts();
+    drawSentries();
     drawPlayer();
     drawBrassCaliper();
     drawFeedback();
