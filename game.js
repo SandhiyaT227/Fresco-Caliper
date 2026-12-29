@@ -296,7 +296,7 @@
     state.score = 0;
     state.precision = null;
     state.mistakes = 0;
-    state.dryTimeMax = levelNum === 1 ? 60 : 50;
+    state.dryTimeMax = levelNum === 1 ? 60 : 42;
     state.dryTimeLeft = state.dryTimeMax;
     state.parts = [];
     state.feedback = [];
@@ -613,12 +613,14 @@
       state.parts.push({
         x: laneX,
         y: state.height * 0.14,
-        vy: isL2 ? Math.max(76, state.height * 0.135) : Math.max(52, state.height * 0.1),
+        vy: isL2 ? Math.max(92, state.height * 0.16) : Math.max(52, state.height * 0.1),
         width: clampedW,
         height: 30,
         tolerance: next.tolerance,
         kind: next.kind,
         lane,
+        waitLimit: isL2 ? 7.5 : 0, // Fair processing window in Level 2
+        waitLeft: isL2 ? 7.5 : 0,
         waiting: false,
         checked: false,
         result: null, // "match" | "wide" | "narrow"
@@ -712,7 +714,7 @@
       state.parts.filter((pt) => !pt.checked).length < maxActive
     ) {
       spawnPart();
-      state.spawnTimer = state.level === 2 ? 1.4 : 1.6;
+      state.spawnTimer = state.level === 2 ? 1.15 : 1.6;
     }
 
     const tipY = getCaliperTipY();
@@ -731,6 +733,31 @@
         }
       } else if (part.waiting && !part.checked) {
         part.y = tipY - part.height * 0.5;
+        // Count down processing window in Level 2
+        if (part.waitLimit > 0) {
+          part.waitLeft -= dt;
+          if (part.waitLeft <= 0) {
+            part.waiting = false;
+            part.checked = true;
+            part.result = "timeout";
+            state.totalChecked += 1;
+            state.mistakes += 1;
+            state.precision = Math.round((state.totalMatched / state.totalChecked) * 100);
+            state.feedback.push({
+              x: part.x,
+              y: tipY - 22,
+              text: "TIME OUT! Too slow",
+              color: "#b5543a",
+              life: 0,
+              maxLife: 1.25,
+            });
+            if (state.mistakes >= state.maxMistakes) {
+              showResultScreen(false, "Too Many Mistakes");
+              return;
+            }
+            updateHUD();
+          }
+        }
       } else if (part.checked) {
         part.y += part.vy * 0.65 * dt;
         part.fade -= dt * 1.8;
@@ -1500,6 +1527,16 @@
         part.x,
         part.y + 0.5
       );
+
+      // Processing window bar in Level 2
+      if (part.waiting && part.waitLimit > 0) {
+        const ratio = Math.max(0, part.waitLeft / part.waitLimit);
+        const bw = part.width - 8;
+        ctx.fillStyle = "rgba(28, 20, 14, 0.55)";
+        ctx.fillRect(part.x - bw * 0.5, y + part.height + 4, bw, 4);
+        ctx.fillStyle = ratio < 0.35 ? "#f08a6c" : "#e2c275";
+        ctx.fillRect(part.x - bw * 0.5, y + part.height + 4, bw * ratio, 4);
+      }
     }
     ctx.restore();
   }
