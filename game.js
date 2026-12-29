@@ -43,6 +43,23 @@
       span: 140,
       targetSpan: 140,
     },
+    keys: {
+      left: false,
+      right: false,
+      up: false,
+    },
+    player: {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      facing: 1, // 1 = right, -1 = left
+      onGround: true,
+      walkPhase: 0,
+      squash: 1,
+      interactTimer: 0,
+    },
+    ripples: [],
   };
 
   // Create a subtle offscreen lime plaster texture pattern
@@ -103,6 +120,17 @@
       state.pointer.x = state.width * 0.5;
       state.pointer.y = state.height * 0.62;
     }
+
+    // Keep player grounded on the resized lower walkway
+    const lowerDeckY = state.height * 0.84;
+    if (!state.player.x || state.player.x > state.width - 24) {
+      state.player.x = state.width * 0.5;
+    }
+    if (!state.player.y || state.player.y > lowerDeckY) {
+      state.player.y = lowerDeckY;
+      state.player.vy = 0;
+      state.player.onGround = true;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -128,6 +156,16 @@
     state.pointer.active = false;
     state.caliper.span = 140;
     state.caliper.targetSpan = 140;
+    state.player.x = state.width * 0.5;
+    state.player.y = state.height * 0.84;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.facing = 1;
+    state.player.onGround = true;
+    state.player.walkPhase = 0;
+    state.player.squash = 1;
+    state.player.interactTimer = 0;
+    state.ripples = [];
     state.mode = "menu";
     overlay.classList.remove("hidden");
     updateHUD();
@@ -163,6 +201,13 @@
       state.pointer.y = pos.y;
       state.pointer.active = true;
       state.pointer.down = true;
+
+      if (state.mode === "playing") {
+        // Trigger interact animation & golden chalk ripple
+        state.player.interactTimer = 0.28;
+        state.player.facing = pos.x >= state.player.x ? 1 : -1;
+        state.ripples.push({ x: pos.x, y: pos.y, life: 0, maxLife: 0.45 });
+      }
     });
 
     window.addEventListener("pointerup", () => {
@@ -174,17 +219,141 @@
     });
 
     window.addEventListener("keydown", (event) => {
+      const key = event.key.toLowerCase();
       if (event.key === "Enter" && state.mode === "menu") {
         startGame();
-      } else if (event.key.toLowerCase() === "r") {
-        resetGame();
+        return;
       }
+      if (key === "r") {
+        resetGame();
+        return;
+      }
+      if (key === "arrowleft" || key === "a") state.keys.left = true;
+      if (key === "arrowright" || key === "d") state.keys.right = true;
+      if (key === "arrowup" || key === "w" || event.key === " ") {
+        if (state.mode === "playing") event.preventDefault();
+        state.keys.up = true;
+      }
+    });
+
+    window.addEventListener("keyup", (event) => {
+      const key = event.key.toLowerCase();
+      if (key === "arrowleft" || key === "a") state.keys.left = false;
+      if (key === "arrowright" || key === "d") state.keys.right = false;
+      if (key === "arrowup" || key === "w" || event.key === " ") state.keys.up = false;
     });
   }
 
   // ---------------------------------------------------------------------------
   // Update & Render Loop
   // ---------------------------------------------------------------------------
+  function getScaffoldPlatforms() {
+    const { width, height } = state;
+    const postInset = Math.max(24, width * 0.06);
+    const leftPostX = postInset;
+    const rightPostX = width - postInset;
+    const upperDeckY = height * 0.58;
+    const lowerDeckY = height * 0.84;
+    const sideDeckW = Math.min(width * 0.24, 210);
+
+    return {
+      minX: leftPostX + 14,
+      maxX: rightPostX - 14,
+      lower: { x1: leftPostX - 10, x2: rightPostX + 10, y: lowerDeckY },
+      uppers: [
+        { x1: leftPostX - 8, x2: leftPostX + sideDeckW + 2, y: upperDeckY },
+        { x1: rightPostX - sideDeckW - 2, x2: rightPostX + 8, y: upperDeckY },
+      ],
+    };
+  }
+
+  function updatePlayer(dt) {
+    const p = state.player;
+    const plat = getScaffoldPlatforms();
+    const moveSpeed = Math.max(220, Math.min(340, state.width * 0.34));
+    const accel = p.onGround ? 14 : 8;
+    const jumpVel = -Math.max(460, Math.min(620, state.height * 0.92));
+    const gravity = Math.max(1250, state.height * 2.1);
+
+    // Input direction (only active during playing mode)
+    let dir = 0;
+    if (state.mode === "playing") {
+      if (state.keys.left) dir -= 1;
+      if (state.keys.right) dir += 1;
+    }
+
+    // Smooth horizontal velocity easing
+    const targetVx = dir * moveSpeed;
+    p.vx += (targetVx - p.vx) * (1 - Math.exp(-accel * dt));
+    if (Math.abs(p.vx) < 2 && dir === 0) p.vx = 0;
+
+    if (dir !== 0) {
+      p.facing = dir;
+    } else if (state.mode === "playing" && state.pointer.active && Math.abs(state.pointer.x - p.x) > 18) {
+      p.facing = state.pointer.x > p.x ? 1 : -1;
+    }
+
+    // Jump
+    if (state.mode === "playing" && state.keys.up && p.onGround) {
+      p.vy = jumpVel;
+      p.onGround = false;
+      p.squash = 1.18;
+    }
+
+    // Apply gravity & integrate
+    const prevY = p.y;
+    p.vy += gravity * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // Keep inside scaffold horizontal bounds
+    if (p.x < plat.minX) {
+      p.x = plat.minX;
+      p.vx = 0;
+    } else if (p.x > plat.maxX) {
+      p.x = plat.maxX;
+      p.vx = 0;
+    }
+
+    // Platform collisions (one-way upper side platforms + solid lower walkway)
+    const wasOnGround = p.onGround;
+    p.onGround = false;
+
+    if (p.vy >= 0) {
+      for (const u of plat.uppers) {
+        if (p.x >= u.x1 && p.x <= u.x2 && prevY <= u.y + 8 && p.y >= u.y) {
+          p.y = u.y;
+          p.vy = 0;
+          p.onGround = true;
+          break;
+        }
+      }
+      if (!p.onGround && p.y >= plat.lower.y) {
+        p.y = plat.lower.y;
+        p.vy = 0;
+        p.onGround = true;
+      }
+    }
+
+    // Soft landing squash
+    if (!wasOnGround && p.onGround) {
+      p.squash = 0.82;
+    }
+    p.squash += (1 - p.squash) * (1 - Math.exp(-12 * dt));
+
+    // Walk animation phase
+    if (p.onGround && Math.abs(p.vx) > 12) {
+      p.walkPhase += dt * (Math.abs(p.vx) * 0.048);
+    } else if (p.onGround) {
+      p.walkPhase *= 0.85;
+    }
+
+    // Interact timer
+    if (p.interactTimer > 0) {
+      p.interactTimer = Math.max(0, p.interactTimer - dt);
+    }
+  }
+
   function update(dt) {
     state.time += dt;
 
@@ -202,6 +371,17 @@
     // Smoothly ease caliper span toward target
     const easing = 1 - Math.exp(-10 * dt);
     state.caliper.span += (state.caliper.targetSpan - state.caliper.span) * easing;
+
+    updatePlayer(dt);
+
+    // Update golden chalk ripples
+    for (let i = state.ripples.length - 1; i >= 0; i--) {
+      const r = state.ripples[i];
+      r.life += dt;
+      if (r.life >= r.maxLife) {
+        state.ripples.splice(i, 1);
+      }
+    }
   }
 
   function drawDomeArchitecture() {
@@ -631,18 +811,142 @@
     ctx.restore();
   }
 
+  function drawPlayer() {
+    const p = state.player;
+    const moving = p.onGround && Math.abs(p.vx) > 12;
+    const breath = Math.sin(state.time * 2.8) * 1.5;
+    const bounce = moving ? Math.abs(Math.sin(p.walkPhase)) * 3.5 : 0;
+    const legSwing = moving ? Math.sin(p.walkPhase) * 9 : p.onGround ? 0 : 7;
+    const armSwing = moving ? -Math.sin(p.walkPhase) * 8 : 0;
+    const interactLift = p.interactTimer > 0 ? Math.sin((p.interactTimer / 0.28) * Math.PI) * 18 : 0;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Contact shadow on platform
+    ctx.fillStyle = "rgba(32, 22, 14, 0.28)";
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 14, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Facing & squash-and-stretch
+    ctx.scale(p.facing * (2 - p.squash), p.squash);
+    ctx.translate(0, -bounce);
+
+    // Flowing scarf tail
+    ctx.strokeStyle = "#b5543a";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-4, -36 + breath * 0.4);
+    ctx.quadraticCurveTo(
+      -15,
+      -30 + Math.sin(state.time * 6 + p.walkPhase) * 3,
+      -20 - Math.min(8, Math.abs(p.vx) * 0.025),
+      -24
+    );
+    ctx.stroke();
+
+    // Back leg
+    ctx.strokeStyle = "#3f2e22";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-3, -18);
+    ctx.lineTo(-3 - legSwing, -3);
+    ctx.stroke();
+
+    // Front leg
+    ctx.strokeStyle = "#4d392b";
+    ctx.beginPath();
+    ctx.moveTo(3, -18);
+    ctx.lineTo(3 + legSwing, -3);
+    ctx.stroke();
+
+    // Renaissance tunic
+    ctx.fillStyle = "#2d4e6b";
+    ctx.beginPath();
+    ctx.roundRect(-10, -39 + breath * 0.4, 20, 23, 5);
+    ctx.fill();
+
+    // Leather artisan apron
+    ctx.fillStyle = "#c49a45";
+    ctx.beginPath();
+    ctx.roundRect(-6, -34 + breath * 0.4, 13, 18, 3);
+    ctx.fill();
+
+    // Belt
+    ctx.fillStyle = "#4d321c";
+    ctx.fillRect(-10, -25 + breath * 0.4, 20, 4);
+
+    // Head
+    ctx.fillStyle = "#f1cfa9";
+    ctx.beginPath();
+    ctx.arc(0, -48 + breath * 0.5, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eye facing forward
+    ctx.fillStyle = "#2c241d";
+    ctx.beginPath();
+    ctx.arc(4, -49 + breath * 0.5, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Terracotta Renaissance beret
+    ctx.fillStyle = "#b5543a";
+    ctx.beginPath();
+    ctx.ellipse(-1, -55 + breath * 0.5, 12.5, 5.5, -0.18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#8a3822";
+    ctx.fillRect(-9, -54 + breath * 0.5, 18, 3);
+
+    // Front arm holding brush / brass caliper
+    const handX = 11 + armSwing * 0.5 + interactLift * 0.45;
+    const handY = -24 + breath * 0.4 - interactLift;
+    ctx.strokeStyle = "#f1cfa9";
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(5, -35 + breath * 0.4);
+    ctx.lineTo(handX, handY);
+    ctx.stroke();
+
+    // Small golden brush in hand
+    ctx.strokeStyle = "#e2c275";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(handX - 2, handY + 2);
+    ctx.lineTo(handX + 10, handY - 10);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawRipples() {
+    ctx.save();
+    for (const r of state.ripples) {
+      const t = r.life / r.maxLife;
+      const radius = 8 + t * 34;
+      ctx.strokeStyle = `rgba(226, 194, 117, ${1 - t})`;
+      ctx.lineWidth = 2.5 * (1 - t * 0.5);
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function render() {
     drawDomeArchitecture();
     drawScaffold();
+    drawRipples();
+    drawPlayer();
     drawBrassCaliper();
 
     if (state.mode === "playing") {
       ctx.save();
-      ctx.fillStyle = "rgba(247, 238, 219, 0.9)";
-      ctx.font = 'italic 14px Georgia, "Times New Roman", serif';
+      ctx.fillStyle = "rgba(247, 238, 219, 0.92)";
+      ctx.font = 'italic 13px Georgia, "Times New Roman", serif';
       ctx.textAlign = "center";
       ctx.fillText(
-        "Move pointer to adjust brass caliper span across the dome",
+        "A / D or Arrows to move · W / Space to jump · Mouse to aim & click",
         state.width * 0.5,
         state.height * 0.84 + 34
       );
