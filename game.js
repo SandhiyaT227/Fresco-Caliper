@@ -35,6 +35,8 @@
   const precisionEl = document.getElementById("precision-value");
   const timerEl = document.getElementById("timer-value");
   const mistakesEl = document.getElementById("mistakes-value");
+  const progressEl = document.getElementById("progress-value");
+  const targetEl = document.getElementById("target-value");
   const processBtn = document.getElementById("process-btn");
   const widthEl = document.getElementById("width-value");
   const widthDecBtn = document.getElementById("width-dec-btn");
@@ -221,7 +223,26 @@
     precisionEl.textContent =
       state.precision === null ? "--%" : `${state.precision}%`;
     if (mistakesEl) {
-      mistakesEl.textContent = String(state.mistakes);
+      mistakesEl.textContent = `${state.mistakes}/${state.maxMistakes}`;
+    }
+    if (progressEl) {
+      const total = state.level === 2 ? LEVEL_2_PARTS.length : LEVEL_1_PARTS.length;
+      const done = Math.min(total, state.totalChecked);
+      progressEl.textContent = `L${state.level} · ${done}/${total}`;
+    }
+    if (targetEl) {
+      const activePart =
+        state.parts.find(
+          (pt) => !pt.checked && (state.level !== 2 || pt.lane === state.activeLane)
+        ) || state.parts.find((pt) => !pt.checked);
+      if (state.mode !== "playing" || !activePart) {
+        targetEl.textContent = "--";
+        targetEl.classList.remove("ready");
+      } else {
+        targetEl.textContent = `${activePart.width} ±${activePart.tolerance} px`;
+        const diff = Math.abs(Math.round(state.caliper.targetSpan) - activePart.width);
+        targetEl.classList.toggle("ready", diff <= activePart.tolerance);
+      }
     }
     if (timerEl) {
       const secs = Math.max(0, Math.ceil(state.dryTimeLeft));
@@ -676,6 +697,7 @@
         result: null, // "match" | "wide" | "narrow"
         fade: 1,
       });
+      updateHUD();
       return;
     }
 

@@ -11,8 +11,13 @@
     <header class="hud">
       <div class="hud-brand">
         <h1 class="hud-title">Fresco Caliper</h1>
+        <span id="progress-value" class="hud-progress">L1 · 0/5</span>
       </div>
       <div class="hud-stats" aria-live="polite">
+        <div class="stat">
+          <span class="stat-label">Target</span>
+          <span id="target-value" class="stat-value target-badge">--</span>
+        </div>
         <div class="stat">
           <span class="stat-label">Caliper</span>
           <div class="caliper-stepper">
@@ -35,7 +40,7 @@
         </div>
         <div class="stat">
           <span class="stat-label">Mistakes</span>
-          <span id="mistakes-value" class="stat-value">0</span>
+          <span id="mistakes-value" class="stat-value">0/3</span>
         </div>
         <button id="process-btn" class="process-btn" type="button" disabled title="Process waiting part (Enter)">Process</button>
         <button id="reset-btn" class="hud-btn" type="button" title="Reset Canvas">Reset</button>
