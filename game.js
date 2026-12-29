@@ -63,12 +63,14 @@
     },
     caliper: {
       pivotX: 0,
+      targetPivotX: 0,
       pivotY: 0,
       span: 140,
       targetSpan: 140,
       minSpan: 40,
       maxSpan: 320,
       step: 10,
+      pulse: 0,
     },
     keys: {
       left: false,
@@ -89,6 +91,7 @@
       interactTimer: 0,
     },
     ripples: [],
+    particles: [],
     parts: [],
     feedback: [],
     spawnTimer: 0.6,
@@ -126,6 +129,86 @@
     { width: 120, tolerance: 10, kind: "plaster" },
     { width: 190, tolerance: 10, kind: "mosaic" },
   ];
+
+  // ---------------------------------------------------------------------------
+  // Lightweight Web Audio Sound Effects (Zero external assets)
+  // ---------------------------------------------------------------------------
+  let audioCtx = null;
+  let lastTickTime = 0;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, duration, type = "sine", gainVal = 0.08, endFreq = null, delay = 0) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime + delay;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+    }
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(gainVal, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  const sfx = {
+    tick() {
+      const now = performance.now();
+      if (now - lastTickTime < 45) return;
+      lastTickTime = now;
+      playTone(620, 0.045, "triangle", 0.045, 480);
+    },
+    switchLane() {
+      playTone(440, 0.08, "sine", 0.055, 587);
+    },
+    success() {
+      playTone(523.25, 0.14, "triangle", 0.075, null, 0);
+      playTone(659.25, 0.16, "triangle", 0.075, null, 0.06);
+      playTone(783.99, 0.22, "sine", 0.08, null, 0.12);
+    },
+    error() {
+      playTone(200, 0.18, "sawtooth", 0.05, 130, 0);
+      playTone(150, 0.22, "triangle", 0.06, 105, 0.07);
+    },
+    victory() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        playTone(f, 0.26, "triangle", 0.075, null, idx * 0.08);
+      });
+    },
+  };
+
+  function spawnParticles(x, y, color, count = 10) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const speed = 45 + Math.random() * 85;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 25,
+        r: 2 + Math.random() * 2.5,
+        color,
+        life: 0,
+        maxLife: 0.45 + Math.random() * 0.2,
+      });
+    }
+  }
 
   // Create a subtle offscreen lime plaster texture pattern
   function buildPlasterPattern() {
@@ -180,7 +263,10 @@
 
     // Re-center caliper pivot on resize
     const minDim = Math.min(state.width, state.height);
-    state.caliper.pivotX = state.width * 0.5;
+    state.caliper.pivotX = state.level === 2
+      ? (state.activeLane === "left" ? state.width * 0.3 : state.width * 0.7)
+      : state.width * 0.5;
+    state.caliper.targetPivotX = state.caliper.pivotX;
     state.caliper.pivotY = state.height * 0.34;
     state.caliper.minSpan = 40;
     state.caliper.maxSpan = Math.max(120, Math.round(minDim * 0.62));
@@ -211,7 +297,12 @@
   }
 
   function adjustCaliperWidth(delta) {
+    const prev = state.caliper.targetSpan;
     state.caliper.targetSpan = clampCaliper(state.caliper.targetSpan + delta);
+    if (state.caliper.targetSpan !== prev) {
+      state.caliper.pulse = 1;
+      sfx.tick();
+    }
     if (state.level === 2 && state.mode === "playing") {
       state.alertLevel = Math.min(100, state.alertLevel + Math.abs(delta) * 0.65);
     }
@@ -283,6 +374,11 @@
     if (won && state.level === 1) {
       state.level2Unlocked = true;
     }
+    if (won) {
+      sfx.victory();
+    } else {
+      sfx.error();
+    }
 
     const isFinalVictory = won && state.level === 2;
 
@@ -325,8 +421,11 @@
 
   function setActiveLane(lane) {
     if (state.level !== 2) return;
+    if (state.activeLane !== lane) {
+      sfx.switchLane();
+    }
     state.activeLane = lane;
-    state.caliper.pivotX = lane === "left" ? state.width * 0.3 : state.width * 0.7;
+    state.caliper.targetPivotX = lane === "left" ? state.width * 0.3 : state.width * 0.7;
     updateHUD();
   }
 
@@ -340,11 +439,13 @@
   }
 
   function startLevel(levelNum) {
+    ensureAudio();
     state.mode = "playing";
     state.level = levelNum;
     state.activeLane = "left";
     state.laneSorted = { left: false, right: false };
     state.caliper.pivotX = levelNum === 2 ? state.width * 0.3 : state.width * 0.5;
+    state.caliper.targetPivotX = state.caliper.pivotX;
     if (levelNum === 2) {
       initSentries();
     } else {
@@ -396,6 +497,7 @@
     state.player.squash = 1;
     state.player.interactTimer = 0;
     state.ripples = [];
+    state.particles = [];
     state.parts = [];
     state.feedback = [];
     state.spawnTimer = 0.6;
@@ -690,6 +792,7 @@
         tolerance: next.tolerance,
         kind: next.kind,
         lane,
+        swayPhase: Math.random() * Math.PI * 2,
         waitLimit: isL2 ? 7.5 : 0, // Fair processing window in Level 2
         waitLeft: isL2 ? 7.5 : 0,
         waiting: false,
@@ -741,6 +844,8 @@
         maxLife: 1.2,
       });
       state.ripples.push({ x: part.x, y: tipY, life: 0, maxLife: 0.55 });
+      spawnParticles(part.x, tipY, "#e2c275", 12);
+      sfx.success();
     } else {
       part.result = diff > 0 ? "wide" : "narrow";
       state.mistakes += 1;
@@ -753,6 +858,8 @@
         life: 0,
         maxLife: 1.35,
       });
+      spawnParticles(part.x, tipY, "#b5543a", 8);
+      sfx.error();
     }
 
     state.precision = Math.round((state.totalMatched / state.totalChecked) * 100);
@@ -834,6 +941,8 @@
               life: 0,
               maxLife: 1.25,
             });
+            spawnParticles(part.x, tipY, "#b5543a", 8);
+            sfx.error();
             if (state.mistakes >= state.maxMistakes) {
               showResultScreen(false, "Too Many Mistakes");
               return;
@@ -882,7 +991,12 @@
     const adjustRate = 180;
     if (state.keys.shrink || state.keys.grow) {
       const dir = (state.keys.grow ? 1 : 0) - (state.keys.shrink ? 1 : 0);
+      const prev = state.caliper.targetSpan;
       state.caliper.targetSpan = clampCaliper(state.caliper.targetSpan + dir * adjustRate * dt);
+      if (Math.abs(state.caliper.targetSpan - prev) > 0.2) {
+        state.caliper.pulse = Math.max(state.caliper.pulse, 0.5);
+        sfx.tick();
+      }
       if (state.level === 2 && state.mode === "playing") {
         state.alertLevel = Math.min(100, state.alertLevel + dt * 28);
       }
@@ -908,9 +1022,23 @@
       }
     }
 
-    // Smoothly ease caliper span toward target
-    const easing = 1 - Math.exp(-12 * dt);
+    // Smoothly ease caliper span & pivot position toward target
+    const easing = 1 - Math.exp(-14 * dt);
     state.caliper.span += (state.caliper.targetSpan - state.caliper.span) * easing;
+    state.caliper.pivotX += (state.caliper.targetPivotX - state.caliper.pivotX) * easing;
+    state.caliper.pulse = Math.max(0, state.caliper.pulse - dt * 4.5);
+
+    // Update lightweight sorting particles
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.life += dt;
+      pt.vy += 180 * dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      if (pt.life >= pt.maxLife) {
+        state.particles.splice(i, 1);
+      }
+    }
 
     updateParts(dt);
     updatePlayer(dt);
@@ -1547,8 +1675,20 @@
   function drawParts() {
     ctx.save();
     for (const part of state.parts) {
-      const x = part.x - part.width * 0.5;
-      const y = part.y - part.height * 0.5;
+      const swayX =
+        !part.waiting && !part.checked
+          ? Math.sin(state.time * 2.6 + (part.swayPhase || 0)) * 2.5
+          : 0;
+      const pulseScale = part.waiting
+        ? 1 + Math.sin(state.time * 5.2) * 0.018
+        : part.result === "match"
+          ? 1 + (1 - part.fade) * 0.14
+          : 1;
+      const px = part.x + swayX;
+      const x = px - (part.width * pulseScale) * 0.5;
+      const y = part.y - (part.height * pulseScale) * 0.5;
+      const w = part.width * pulseScale;
+      const h = part.height * pulseScale;
       ctx.globalAlpha = Math.max(0, part.fade);
 
       // Tolerance bracket markers
@@ -1580,7 +1720,7 @@
       }
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.roundRect(x, y, part.width, part.height, 5);
+      ctx.roundRect(x, y, w, h, 5);
       ctx.fill();
       ctx.stroke();
 
@@ -1589,7 +1729,7 @@
         const tiles = Math.max(3, Math.floor(part.width / 22));
         ctx.fillStyle = "rgba(226, 194, 117, 0.35)";
         for (let i = 0; i < tiles; i++) {
-          const tx = x + ((i + 0.5) / tiles) * part.width;
+          const tx = x + ((i + 0.5) / tiles) * w;
           ctx.beginPath();
           ctx.moveTo(tx, part.y - 6);
           ctx.lineTo(tx + 5, part.y);
@@ -1607,7 +1747,7 @@
       ctx.textBaseline = "middle";
       ctx.fillText(
         part.waiting ? `${part.width} ±${part.tolerance} px · READY` : `${part.width} ±${part.tolerance} px`,
-        part.x,
+        px,
         part.y + 0.5
       );
 
@@ -1757,11 +1897,26 @@
     ctx.restore();
   }
 
+  function drawParticles() {
+    if (state.particles.length === 0) return;
+    ctx.save();
+    for (const pt of state.particles) {
+      const alpha = Math.max(0, 1 - pt.life / pt.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function render() {
     drawDomeArchitecture();
     drawScaffold();
     drawRipples();
     drawParts();
+    drawParticles();
     drawSentries();
     drawPlayer();
     drawBrassCaliper();
