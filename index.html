@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Fresco Caliper</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <header class="hud">
+      <div class="hud-brand">
+        <h1 class="hud-title">Fresco Caliper</h1>
+      </div>
+      <div class="hud-stats" aria-live="polite">
+        <div class="stat">
+          <span class="stat-label">Score</span>
+          <span id="score-value" class="stat-value">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Precision</span>
+          <span id="precision-value" class="stat-value">--%</span>
+        </div>
+        <button id="reset-btn" class="hud-btn" type="button" title="Reset Canvas">Reset</button>
+      </div>
+    </header>
+
+    <main id="canvas-stage">
+      <canvas id="game-canvas" aria-label="Fresco Caliper 2D Game Canvas">
+        Your browser does not support the HTML5 Canvas element.
+      </canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <p class="overlay-eyebrow">Studio Workshop</p>
+          <h2 class="overlay-title">Fresco Caliper</h2>
+          <p class="overlay-subtitle">
+            Measure true proportions across wet plaster with brass calipers.
+          </p>
+          <button id="start-btn" class="primary-btn" type="button">Begin Drafting</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
