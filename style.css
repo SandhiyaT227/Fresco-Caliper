@@ -93,6 +93,10 @@ body {
   text-align: right;
 }
 
+.stat-value.warning {
+  color: #f08a6c;
+}
+
 .caliper-stepper {
   display: inline-flex;
   align-items: center;

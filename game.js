@@ -17,6 +17,7 @@
   const resetBtn = document.getElementById("reset-btn");
   const scoreEl = document.getElementById("score-value");
   const precisionEl = document.getElementById("precision-value");
+  const timerEl = document.getElementById("timer-value");
   const mistakesEl = document.getElementById("mistakes-value");
   const processBtn = document.getElementById("process-btn");
   const widthEl = document.getElementById("width-value");
@@ -76,6 +77,8 @@
     totalChecked: 0,
     totalMatched: 0,
     mistakes: 0,
+    dryTimeMax: 60,
+    dryTimeLeft: 60,
     level: 1,
     levelQueue: [],
     levelDone: false,
@@ -185,9 +188,15 @@
     if (mistakesEl) {
       mistakesEl.textContent = String(state.mistakes);
     }
+    if (timerEl) {
+      const secs = Math.max(0, Math.ceil(state.dryTimeLeft));
+      timerEl.textContent = `${secs}s`;
+      timerEl.classList.toggle("warning", secs <= 15);
+    }
     if (processBtn) {
       const hasWaiting = state.parts.some((pt) => pt.waiting && !pt.checked);
-      processBtn.disabled = state.mode !== "playing" || !hasWaiting;
+      processBtn.disabled =
+        state.mode !== "playing" || state.levelDone || !hasWaiting;
     }
     if (widthEl) {
       widthEl.textContent = `${Math.round(state.caliper.targetSpan)} px`;
@@ -199,6 +208,7 @@
     state.score = 0;
     state.precision = null;
     state.mistakes = 0;
+    state.dryTimeLeft = state.dryTimeMax;
     state.parts = [];
     state.feedback = [];
     state.spawnTimer = 0.6;
@@ -216,6 +226,7 @@
     state.score = 0;
     state.precision = null;
     state.mistakes = 0;
+    state.dryTimeLeft = state.dryTimeMax;
     state.pointer.active = false;
     state.caliper.span = 140;
     state.caliper.targetSpan = 140;
@@ -590,6 +601,21 @@
 
   function update(dt) {
     state.time += dt;
+
+    // Lime plaster drying timer (counts down during Level 1)
+    if (state.mode === "playing" && !state.levelDone) {
+      const prevSec = Math.ceil(state.dryTimeLeft);
+      state.dryTimeLeft = Math.max(0, state.dryTimeLeft - dt);
+      const nextSec = Math.ceil(state.dryTimeLeft);
+      if (nextSec !== prevSec) {
+        updateHUD();
+      }
+      if (state.dryTimeLeft <= 0) {
+        state.levelDone = true;
+        state.guideMessage = `Plaster dried! Score ${state.score} · Precision ${state.precision ?? 0}% · Press R to replay`;
+        updateHUD();
+      }
+    }
 
     // Continuous keyboard caliper adjustment (Q/[ to shrink, E/] to grow)
     const adjustRate = 180;
