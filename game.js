@@ -17,6 +17,9 @@
   const resetBtn = document.getElementById("reset-btn");
   const scoreEl = document.getElementById("score-value");
   const precisionEl = document.getElementById("precision-value");
+  const widthEl = document.getElementById("width-value");
+  const widthDecBtn = document.getElementById("width-dec-btn");
+  const widthIncBtn = document.getElementById("width-inc-btn");
 
   // ---------------------------------------------------------------------------
   // Game State
@@ -42,11 +45,16 @@
       pivotY: 0,
       span: 140,
       targetSpan: 140,
+      minSpan: 40,
+      maxSpan: 320,
+      step: 10,
     },
     keys: {
       left: false,
       right: false,
       up: false,
+      shrink: false,
+      grow: false,
     },
     player: {
       x: 0,
@@ -114,8 +122,13 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Re-center caliper pivot on resize
+    const minDim = Math.min(state.width, state.height);
     state.caliper.pivotX = state.width * 0.5;
     state.caliper.pivotY = state.height * 0.34;
+    state.caliper.minSpan = 40;
+    state.caliper.maxSpan = Math.max(120, Math.round(minDim * 0.62));
+    state.caliper.targetSpan = clampCaliper(state.caliper.targetSpan);
+    state.caliper.span = clampCaliper(state.caliper.span);
     if (!state.pointer.active) {
       state.pointer.x = state.width * 0.5;
       state.pointer.y = state.height * 0.62;
@@ -136,10 +149,22 @@
   // ---------------------------------------------------------------------------
   // HUD & Lifecycle Controls
   // ---------------------------------------------------------------------------
+  function clampCaliper(value) {
+    return Math.max(state.caliper.minSpan, Math.min(state.caliper.maxSpan, value));
+  }
+
+  function adjustCaliperWidth(delta) {
+    state.caliper.targetSpan = clampCaliper(state.caliper.targetSpan + delta);
+    updateHUD();
+  }
+
   function updateHUD() {
     scoreEl.textContent = String(state.score);
     precisionEl.textContent =
       state.precision === null ? "--%" : `${state.precision}%`;
+    if (widthEl) {
+      widthEl.textContent = `${Math.round(state.caliper.targetSpan)} px`;
+    }
   }
 
   function startGame() {
@@ -187,6 +212,18 @@
 
     startBtn.addEventListener("click", startGame);
     resetBtn.addEventListener("click", resetGame);
+    widthDecBtn.addEventListener("click", () => adjustCaliperWidth(-state.caliper.step));
+    widthIncBtn.addEventListener("click", () => adjustCaliperWidth(state.caliper.step));
+
+    canvas.addEventListener(
+      "wheel",
+      (event) => {
+        event.preventDefault();
+        const delta = event.deltaY < 0 ? state.caliper.step : -state.caliper.step;
+        adjustCaliperWidth(delta);
+      },
+      { passive: false }
+    );
 
     canvas.addEventListener("pointermove", (event) => {
       const pos = getPointerPosition(event);
@@ -234,6 +271,8 @@
         if (state.mode === "playing") event.preventDefault();
         state.keys.up = true;
       }
+      if (key === "q" || key === "[") state.keys.shrink = true;
+      if (key === "e" || key === "]") state.keys.grow = true;
     });
 
     window.addEventListener("keyup", (event) => {
@@ -241,6 +280,8 @@
       if (key === "arrowleft" || key === "a") state.keys.left = false;
       if (key === "arrowright" || key === "d") state.keys.right = false;
       if (key === "arrowup" || key === "w" || event.key === " ") state.keys.up = false;
+      if (key === "q" || key === "[") state.keys.shrink = false;
+      if (key === "e" || key === "]") state.keys.grow = false;
     });
   }
 
@@ -357,19 +398,16 @@
   function update(dt) {
     state.time += dt;
 
-    const minDim = Math.min(state.width, state.height);
-    const maxSpan = Math.max(80, minDim * 0.62);
-
-    if (state.pointer.active) {
-      const dist = Math.abs(state.pointer.x - state.caliper.pivotX) * 2;
-      state.caliper.targetSpan = Math.max(36, Math.min(maxSpan, dist));
-    } else {
-      const idleWave = (Math.sin(state.time * 1.1) + 1) * 0.5;
-      state.caliper.targetSpan = minDim * (0.2 + idleWave * 0.16);
+    // Continuous keyboard caliper adjustment (Q/[ to shrink, E/] to grow)
+    const adjustRate = 180;
+    if (state.keys.shrink || state.keys.grow) {
+      const dir = (state.keys.grow ? 1 : 0) - (state.keys.shrink ? 1 : 0);
+      state.caliper.targetSpan = clampCaliper(state.caliper.targetSpan + dir * adjustRate * dt);
+      updateHUD();
     }
 
     // Smoothly ease caliper span toward target
-    const easing = 1 - Math.exp(-10 * dt);
+    const easing = 1 - Math.exp(-12 * dt);
     state.caliper.span += (state.caliper.targetSpan - state.caliper.span) * easing;
 
     updatePlayer(dt);
@@ -802,11 +840,27 @@
     ctx.lineWidth = 2.5;
     ctx.stroke();
 
-    // Live span readout
-    ctx.fillStyle = "#2d4e6b";
-    ctx.font = '600 13px Georgia, "Times New Roman", serif';
+    // Live span readout badge on parchment pill
+    const badgeText = `${Math.round(state.caliper.targetSpan)} px`;
+    ctx.font = '700 13px Georgia, "Times New Roman", serif';
+    const textW = ctx.measureText(badgeText).width;
+    const bw = textW + 22;
+    const bh = 24;
+    const bx = pivotX - bw * 0.5;
+    const by = tipY + 12;
+
+    ctx.fillStyle = "rgba(247, 238, 219, 0.94)";
+    ctx.strokeStyle = "#b5543a";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#2c241d";
     ctx.textAlign = "center";
-    ctx.fillText(`${Math.round(span)} px`, pivotX, tipY + 24);
+    ctx.textBaseline = "middle";
+    ctx.fillText(badgeText, pivotX, by + bh * 0.5 + 0.5);
 
     ctx.restore();
   }
