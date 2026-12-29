@@ -155,9 +155,37 @@ body {
 }
 
 .hud-btn:focus-visible,
-.primary-btn:focus-visible {
+.primary-btn:focus-visible,
+.process-btn:focus-visible {
   outline: 2px solid var(--brass-light);
   outline-offset: 2px;
+}
+
+.process-btn {
+  padding: 6px 14px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #fff8ee;
+  background-color: var(--terracotta);
+  border: 1px solid #e2c275;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 140ms ease, opacity 140ms ease, transform 100ms ease;
+}
+
+.process-btn:hover:not(:disabled) {
+  background-color: var(--terracotta-hover);
+}
+
+.process-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.process-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  border-color: var(--border-frame);
 }
 
 #canvas-stage {

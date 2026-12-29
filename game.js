@@ -17,6 +17,8 @@
   const resetBtn = document.getElementById("reset-btn");
   const scoreEl = document.getElementById("score-value");
   const precisionEl = document.getElementById("precision-value");
+  const mistakesEl = document.getElementById("mistakes-value");
+  const processBtn = document.getElementById("process-btn");
   const widthEl = document.getElementById("width-value");
   const widthDecBtn = document.getElementById("width-dec-btn");
   const widthIncBtn = document.getElementById("width-inc-btn");
@@ -73,6 +75,7 @@
     spawnTimer: 0.6,
     totalChecked: 0,
     totalMatched: 0,
+    mistakes: 0,
     level: 1,
     levelQueue: [],
     levelDone: false,
@@ -179,6 +182,13 @@
     scoreEl.textContent = String(state.score);
     precisionEl.textContent =
       state.precision === null ? "--%" : `${state.precision}%`;
+    if (mistakesEl) {
+      mistakesEl.textContent = String(state.mistakes);
+    }
+    if (processBtn) {
+      const hasWaiting = state.parts.some((pt) => pt.waiting && !pt.checked);
+      processBtn.disabled = state.mode !== "playing" || !hasWaiting;
+    }
     if (widthEl) {
       widthEl.textContent = `${Math.round(state.caliper.targetSpan)} px`;
     }
@@ -188,6 +198,7 @@
     state.mode = "playing";
     state.score = 0;
     state.precision = null;
+    state.mistakes = 0;
     state.parts = [];
     state.feedback = [];
     state.spawnTimer = 0.6;
@@ -204,6 +215,7 @@
   function resetGame() {
     state.score = 0;
     state.precision = null;
+    state.mistakes = 0;
     state.pointer.active = false;
     state.caliper.span = 140;
     state.caliper.targetSpan = 140;
@@ -247,6 +259,7 @@
 
     startBtn.addEventListener("click", startGame);
     resetBtn.addEventListener("click", resetGame);
+    processBtn.addEventListener("click", processWaitingPart);
     widthDecBtn.addEventListener("click", () => adjustCaliperWidth(-state.caliper.step));
     widthIncBtn.addEventListener("click", () => adjustCaliperWidth(state.caliper.step));
 
@@ -457,7 +470,7 @@
         vy: Math.max(52, state.height * 0.1),
         width: clampedW,
         height: 30,
-        tolerance: 0, // Exact width matching
+        tolerance: next.tolerance,
         kind: next.kind,
         waiting: false,
         checked: false,
@@ -478,19 +491,22 @@
     const tipY = getCaliperTipY();
     const measured = Math.round(state.caliper.targetSpan);
     const diff = measured - part.width;
+    const absDiff = Math.abs(diff);
 
     part.waiting = false;
     part.checked = true;
     state.totalChecked += 1;
 
-    if (diff === 0) {
+    if (absDiff <= part.tolerance) {
       part.result = "match";
       state.totalMatched += 1;
-      state.score += 15;
+      const bonus = Math.round((1 - absDiff / Math.max(1, part.tolerance)) * 5);
+      const reward = 10 + bonus;
+      state.score += reward;
       state.feedback.push({
         x: part.x,
         y: tipY - 22,
-        text: `SUCCESS! EXACT MATCH (${part.width} px)`,
+        text: `SORTED! +${reward} pts (${absDiff === 0 ? "EXACT" : `±${absDiff} px`})`,
         color: "#2e7d4f",
         life: 0,
         maxLife: 1.2,
@@ -498,11 +514,12 @@
       state.ripples.push({ x: part.x, y: tipY, life: 0, maxLife: 0.55 });
     } else {
       part.result = diff > 0 ? "wide" : "narrow";
+      state.mistakes += 1;
       const sign = diff > 0 ? `+${diff}` : `${diff}`;
       state.feedback.push({
         x: part.x,
         y: tipY - 22,
-        text: `INCORRECT! Target ${part.width} px (${sign} px)`,
+        text: `MISTAKE! Needs ${part.width} ±${part.tolerance} px (${sign} px)`,
         color: "#b5543a",
         life: 0,
         maxLife: 1.35,
@@ -546,7 +563,8 @@
         if (part.y >= tipY - part.height * 0.5) {
           part.y = tipY - part.height * 0.5;
           part.waiting = true;
-          state.guideMessage = `Match ${part.width} px exactly, then Click or press Enter to process`;
+          state.guideMessage = `Match ${part.width} ±${part.tolerance} px, then click Process (or Enter)`;
+          updateHUD();
         }
       } else if (part.waiting && !part.checked) {
         part.y = tipY - part.height * 0.5;
@@ -1219,13 +1237,13 @@
         }
       }
 
-      // Required exact width label
+      // Required width & tolerance label
       ctx.fillStyle = part.kind === "mosaic" ? "#fff8e8" : "#2c241d";
       ctx.font = '700 12px Georgia, "Times New Roman", serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(
-        part.waiting ? `${part.width} px · CHECK` : `${part.width} px · EXACT`,
+        part.waiting ? `${part.width} ±${part.tolerance} px · READY` : `${part.width} ±${part.tolerance} px`,
         part.x,
         part.y + 0.5
       );
