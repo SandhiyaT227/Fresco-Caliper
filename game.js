@@ -277,6 +277,16 @@
       state.pointer.y = state.height * 0.62;
     }
 
+    // Keep active parts aligned with their lanes on resize
+    for (const part of state.parts) {
+      part.x =
+        part.lane === "left"
+          ? state.width * 0.3
+          : part.lane === "right"
+            ? state.width * 0.7
+            : state.width * 0.5;
+    }
+
     // Keep player grounded on the resized lower walkway
     const lowerDeckY = state.height * 0.84;
     if (!state.player.x || state.player.x > state.width - 24) {
@@ -438,8 +448,17 @@
     state.alertLevel = 0;
   }
 
+  function resetKeys() {
+    state.keys.left = false;
+    state.keys.right = false;
+    state.keys.up = false;
+    state.keys.shrink = false;
+    state.keys.grow = false;
+  }
+
   function startLevel(levelNum) {
     ensureAudio();
+    resetKeys();
     state.mode = "playing";
     state.level = levelNum;
     state.activeLane = "left";
@@ -480,6 +499,7 @@
   }
 
   function resetGame() {
+    resetKeys();
     state.score = 0;
     state.precision = null;
     state.mistakes = 0;
@@ -487,6 +507,8 @@
     state.pointer.active = false;
     state.caliper.span = 140;
     state.caliper.targetSpan = 140;
+    state.caliper.pivotX = state.width * 0.5;
+    state.caliper.targetPivotX = state.width * 0.5;
     state.player.x = state.width * 0.5;
     state.player.y = state.height * 0.84;
     state.player.vx = 0;
@@ -771,7 +793,18 @@
       const next = state.levelQueue.shift();
       const clampedW = Math.round(clampCaliper(next.width) / 10) * 10;
       const isL2 = state.level === 2;
-      const lane = isL2 ? (state.levelQueue.length % 2 === 0 ? "left" : "right") : "center";
+      let lane = "center";
+      if (isL2) {
+        const leftBusy = state.parts.some((pt) => !pt.checked && pt.lane === "left");
+        const rightBusy = state.parts.some((pt) => !pt.checked && pt.lane === "right");
+        if (leftBusy && !rightBusy) {
+          lane = "right";
+        } else if (rightBusy && !leftBusy) {
+          lane = "left";
+        } else {
+          lane = state.levelQueue.length % 2 === 0 ? "left" : "right";
+        }
+      }
       const laneX =
         lane === "left"
           ? state.width * 0.3
@@ -806,6 +839,36 @@
 
     state.levelDone = true;
     state.guideMessage = `Level 1 Complete! Score ${state.score} · Precision ${state.precision ?? 0}% · Press R to replay`;
+  }
+
+  function evaluateLevelCompletion(lastWasMatch) {
+    if (state.mistakes >= state.maxMistakes) {
+      state.guideMessage = `Too many mistakes (${state.mistakes}/${state.maxMistakes})`;
+      showResultScreen(false, "Too Many Mistakes");
+      return true;
+    }
+
+    const stillActive = state.parts.some((pt) => !pt.checked);
+    if (state.levelQueue.length > 0 || stillActive) {
+      state.guideMessage = lastWasMatch
+        ? `Exact match! ${state.levelQueue.length} part(s) remaining`
+        : `Mismatch (${state.mistakes}/${state.maxMistakes}) · Adjust carefully · ${state.levelQueue.length} left`;
+      updateHUD();
+      return false;
+    }
+
+    if (
+      state.level === 2 &&
+      (!state.laneSorted.left || !state.laneSorted.right)
+    ) {
+      state.guideMessage = "Both Lane A and Lane B must be sorted to win Level 2.";
+      showResultScreen(false, "Both Lanes Required");
+      return true;
+    }
+
+    state.guideMessage = `Level ${state.level} Complete!`;
+    showResultScreen(true);
+    return true;
   }
 
   function processWaitingPart() {
@@ -863,34 +926,7 @@
     }
 
     state.precision = Math.round((state.totalMatched / state.totalChecked) * 100);
-
-    // Lose condition: too many mistakes
-    if (state.mistakes >= state.maxMistakes) {
-      state.guideMessage = `Too many mistakes (${state.mistakes}/${state.maxMistakes})`;
-      showResultScreen(false, "Too Many Mistakes");
-      return;
-    }
-
-    // Win / completion check when all parts in queue are finished
-    const stillActive = state.parts.some((pt) => !pt.checked);
-    if (state.levelQueue.length > 0 || stillActive) {
-      state.guideMessage =
-        part.result === "match"
-          ? `Exact match! ${state.levelQueue.length} part(s) remaining`
-          : `Mismatch (${state.mistakes}/${state.maxMistakes}) · Adjust carefully · ${state.levelQueue.length} left`;
-    } else if (
-      state.level === 2 &&
-      (!state.laneSorted.left || !state.laneSorted.right)
-    ) {
-      state.guideMessage = "Both Lane A and Lane B must be sorted to win Level 2.";
-      showResultScreen(false, "Both Lanes Required");
-      return;
-    } else {
-      state.guideMessage = `Level ${state.level} Complete!`;
-      showResultScreen(true);
-      return;
-    }
-    updateHUD();
+    evaluateLevelCompletion(part.result === "match");
   }
 
   function updateParts(dt) {
@@ -943,11 +979,9 @@
             });
             spawnParticles(part.x, tipY, "#b5543a", 8);
             sfx.error();
-            if (state.mistakes >= state.maxMistakes) {
-              showResultScreen(false, "Too Many Mistakes");
+            if (evaluateLevelCompletion(false)) {
               return;
             }
-            updateHUD();
           }
         }
       } else if (part.checked) {
