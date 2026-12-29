@@ -13,6 +13,12 @@
   const ctx = canvas.getContext("2d");
   const stage = document.getElementById("canvas-stage");
   const overlay = document.getElementById("overlay");
+  const resultOverlay = document.getElementById("result-overlay");
+  const resultEyebrow = document.getElementById("result-eyebrow");
+  const resultTitle = document.getElementById("result-title");
+  const resultSummary = document.getElementById("result-summary");
+  const retryBtn = document.getElementById("retry-btn");
+  const nextLevelBtn = document.getElementById("next-level-btn");
   const startBtn = document.getElementById("start-btn");
   const resetBtn = document.getElementById("reset-btn");
   const scoreEl = document.getElementById("score-value");
@@ -80,6 +86,8 @@
     dryTimeMax: 60,
     dryTimeLeft: 60,
     level: 1,
+    level2Unlocked: false,
+    maxMistakes: 3,
     levelQueue: [],
     levelDone: false,
     guideMessage: "",
@@ -91,6 +99,16 @@
     { width: 110, tolerance: 18, kind: "plaster" },
     { width: 210, tolerance: 18, kind: "mosaic" },
     { width: 150, tolerance: 16, kind: "plaster" },
+  ];
+
+  const LEVEL_2_PARTS = [
+    { width: 130, tolerance: 14, kind: "mosaic" },
+    { width: 200, tolerance: 12, kind: "plaster" },
+    { width: 95, tolerance: 12, kind: "mosaic" },
+    { width: 230, tolerance: 12, kind: "plaster" },
+    { width: 160, tolerance: 10, kind: "mosaic" },
+    { width: 120, tolerance: 10, kind: "plaster" },
+    { width: 190, tolerance: 10, kind: "mosaic" },
   ];
 
   // Create a subtle offscreen lime plaster texture pattern
@@ -203,23 +221,68 @@
     }
   }
 
-  function startGame() {
+  function showResultScreen(won, reasonText) {
+    state.levelDone = true;
+    if (won && state.level === 1) {
+      state.level2Unlocked = true;
+    }
+
+    if (resultEyebrow) {
+      resultEyebrow.textContent = won
+        ? `Level ${state.level} Complete`
+        : `Level ${state.level} Failed`;
+    }
+    if (resultTitle) {
+      resultTitle.textContent = won ? "Well Measured!" : reasonText || "Try Again";
+    }
+    if (resultSummary) {
+      resultSummary.textContent = `Score ${state.score} · Precision ${state.precision ?? 0}% · Mistakes ${state.mistakes}/${state.maxMistakes}`;
+    }
+    if (retryBtn) {
+      retryBtn.textContent = `Retry Level ${state.level}`;
+    }
+    if (nextLevelBtn) {
+      nextLevelBtn.disabled = !state.level2Unlocked;
+      nextLevelBtn.textContent = state.level2Unlocked
+        ? state.level === 1
+          ? "Start Level 2"
+          : "Replay Level 2"
+        : "Level 2 Locked";
+    }
+    if (resultOverlay) {
+      resultOverlay.classList.remove("hidden");
+    }
+    updateHUD();
+  }
+
+  function startLevel(levelNum) {
     state.mode = "playing";
+    state.level = levelNum;
     state.score = 0;
     state.precision = null;
     state.mistakes = 0;
+    state.dryTimeMax = levelNum === 1 ? 60 : 50;
     state.dryTimeLeft = state.dryTimeMax;
     state.parts = [];
     state.feedback = [];
     state.spawnTimer = 0.6;
     state.totalChecked = 0;
     state.totalMatched = 0;
-    state.level = 1;
-    state.levelQueue = LEVEL_1_PARTS.map((item) => ({ ...item }));
+    state.levelQueue = (levelNum === 1 ? LEVEL_1_PARTS : LEVEL_2_PARTS).map(
+      (item) => ({ ...item })
+    );
     state.levelDone = false;
-    state.guideMessage = "Level 1 · Use Q / E, Scroll, or − / + to match the part width";
+    state.guideMessage =
+      levelNum === 1
+        ? "Level 1 · Use Q / E, Scroll, or − / + to match the part width"
+        : "Level 2 · Faster pace & tighter tolerances — stay sharp!";
     overlay.classList.add("hidden");
+    if (resultOverlay) resultOverlay.classList.add("hidden");
     updateHUD();
+  }
+
+  function startGame() {
+    startLevel(1);
   }
 
   function resetGame() {
@@ -251,6 +314,7 @@
     state.guideMessage = "";
     state.mode = "menu";
     overlay.classList.remove("hidden");
+    if (resultOverlay) resultOverlay.classList.add("hidden");
     updateHUD();
   }
 
@@ -270,6 +334,10 @@
 
     startBtn.addEventListener("click", startGame);
     resetBtn.addEventListener("click", resetGame);
+    retryBtn.addEventListener("click", () => startLevel(state.level));
+    nextLevelBtn.addEventListener("click", () => {
+      if (state.level2Unlocked) startLevel(2);
+    });
     processBtn.addEventListener("click", processWaitingPart);
     widthDecBtn.addEventListener("click", () => adjustCaliperWidth(-state.caliper.step));
     widthIncBtn.addEventListener("click", () => adjustCaliperWidth(state.caliper.step));
@@ -538,14 +606,24 @@
     }
 
     state.precision = Math.round((state.totalMatched / state.totalChecked) * 100);
+
+    // Lose condition: too many mistakes
+    if (state.mistakes >= state.maxMistakes) {
+      state.guideMessage = `Too many mistakes (${state.mistakes}/${state.maxMistakes})`;
+      showResultScreen(false, "Too Many Mistakes");
+      return;
+    }
+
+    // Win condition: all parts sorted before timer dries out
     if (state.levelQueue.length > 0) {
       state.guideMessage =
         part.result === "match"
           ? `Exact match! ${state.levelQueue.length} part(s) remaining`
-          : `Mismatch — adjust carefully with − / + or Q / E · ${state.levelQueue.length} left`;
+          : `Mismatch (${state.mistakes}/${state.maxMistakes}) · Adjust carefully · ${state.levelQueue.length} left`;
     } else {
-      state.levelDone = true;
-      state.guideMessage = `Level 1 Complete! Score ${state.score} · Precision ${state.precision}% · Press R to replay`;
+      state.guideMessage = `Level ${state.level} Complete!`;
+      showResultScreen(true);
+      return;
     }
     updateHUD();
   }
@@ -611,9 +689,8 @@
         updateHUD();
       }
       if (state.dryTimeLeft <= 0) {
-        state.levelDone = true;
-        state.guideMessage = `Plaster dried! Score ${state.score} · Precision ${state.precision ?? 0}% · Press R to replay`;
-        updateHUD();
+        state.guideMessage = "Plaster dried before all parts were sorted.";
+        showResultScreen(false, "Plaster Dried");
       }
     }
 
