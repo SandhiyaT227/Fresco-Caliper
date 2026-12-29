@@ -543,14 +543,26 @@
     if (state.levelQueue.length > 0) {
       const next = state.levelQueue.shift();
       const clampedW = Math.round(clampCaliper(next.width) / 10) * 10;
+      const isL2 = state.level === 2;
+      const lane = isL2 ? (state.levelQueue.length % 2 === 0 ? "left" : "right") : "center";
+      const laneX =
+        lane === "left"
+          ? state.width * 0.3
+          : lane === "right"
+            ? state.width * 0.7
+            : state.width * 0.5;
+
+      state.caliper.pivotX = laneX;
+
       state.parts.push({
-        x: state.caliper.pivotX,
+        x: laneX,
         y: state.height * 0.14,
-        vy: Math.max(52, state.height * 0.1),
+        vy: isL2 ? Math.max(76, state.height * 0.135) : Math.max(52, state.height * 0.1),
         width: clampedW,
         height: 30,
         tolerance: next.tolerance,
         kind: next.kind,
+        lane,
         waiting: false,
         checked: false,
         result: null, // "match" | "wide" | "narrow"
@@ -728,7 +740,8 @@
     const oculusRx = Math.min(width * 0.11, 88);
     const oculusRy = Math.max(12, oculusRx * 0.28);
 
-    // Warm interior dome gradient
+    // Warm interior dome gradient (richer twilight lapis & ochre in Level 2)
+    const isL2 = state.level === 2;
     const bg = ctx.createRadialGradient(
       cx,
       oculusY + 20,
@@ -737,10 +750,17 @@
       height * 0.55,
       Math.max(width, height) * 0.92
     );
-    bg.addColorStop(0, "#f7e8c1");
-    bg.addColorStop(0.28, "#e6d2ab");
-    bg.addColorStop(0.65, "#cbb28b");
-    bg.addColorStop(1, "#6f563d");
+    if (isL2) {
+      bg.addColorStop(0, "#f5d79b");
+      bg.addColorStop(0.28, "#b79973");
+      bg.addColorStop(0.65, "#425870");
+      bg.addColorStop(1, "#1f2a38");
+    } else {
+      bg.addColorStop(0, "#f7e8c1");
+      bg.addColorStop(0.28, "#e6d2ab");
+      bg.addColorStop(0.65, "#cbb28b");
+      bg.addColorStop(1, "#6f563d");
+    }
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
 
@@ -946,6 +966,33 @@
     // Upper left and right artist platforms
     drawTimberPlatform(leftPostX - 8, upperDeckY, sideDeckW + 10, 14);
     drawTimberPlatform(rightPostX - sideDeckW - 2, upperDeckY, sideDeckW + 10, 14);
+
+    // Level 2: extra center truss bridge & split sorting lane divider
+    if (state.level === 2) {
+      const midW = Math.min(width * 0.2, 170);
+      const midY = height * 0.69;
+      drawTimberPost(width * 0.5, midY, lowerDeckY, 9);
+      drawTimberPlatform(width * 0.5 - midW * 0.5, midY, midW, 13);
+
+      // Glowing brass split-lane divider
+      ctx.save();
+      ctx.strokeStyle = "rgba(226, 194, 117, 0.72)";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.moveTo(width * 0.5, height * 0.17);
+      ctx.lineTo(width * 0.5, lowerDeckY - 6);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Lane header banners
+      ctx.font = '700 11px Georgia, "Times New Roman", serif';
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(247, 238, 219, 0.9)";
+      ctx.fillText("LANE A · LEFT", width * 0.3, height * 0.19);
+      ctx.fillText("LANE B · RIGHT", width * 0.7, height * 0.19);
+      ctx.restore();
+    }
 
     // Full lower walkway platform
     drawTimberPlatform(leftPostX - 10, lowerDeckY, rightPostX - leftPostX + 20, 16);
