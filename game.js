@@ -68,6 +68,11 @@
       interactTimer: 0,
     },
     ripples: [],
+    parts: [],
+    feedback: [],
+    spawnTimer: 0.6,
+    totalChecked: 0,
+    totalMatched: 0,
   };
 
   // Create a subtle offscreen lime plaster texture pattern
@@ -171,6 +176,11 @@
     state.mode = "playing";
     state.score = 0;
     state.precision = null;
+    state.parts = [];
+    state.feedback = [];
+    state.spawnTimer = 0.5;
+    state.totalChecked = 0;
+    state.totalMatched = 0;
     overlay.classList.add("hidden");
     updateHUD();
   }
@@ -191,6 +201,11 @@
     state.player.squash = 1;
     state.player.interactTimer = 0;
     state.ripples = [];
+    state.parts = [];
+    state.feedback = [];
+    state.spawnTimer = 0.6;
+    state.totalChecked = 0;
+    state.totalMatched = 0;
     state.mode = "menu";
     overlay.classList.remove("hidden");
     updateHUD();
@@ -395,6 +410,110 @@
     }
   }
 
+  function getCaliperTipY() {
+    const { span } = state.caliper;
+    const armLength = Math.min(state.width, state.height) * 0.36;
+    const halfSpan = Math.min(span * 0.5, armLength * 0.92);
+    return (
+      state.caliper.pivotY +
+      Math.sqrt(Math.max(0, armLength * armLength - halfSpan * halfSpan))
+    );
+  }
+
+  function spawnPart() {
+    const minW = Math.max(state.caliper.minSpan + 16, 60);
+    const maxW = Math.max(minW + 40, state.caliper.maxSpan - 16);
+    const width = Math.round((minW + Math.random() * (maxW - minW)) / 5) * 5;
+    const tolerance = [10, 12, 14, 16][Math.floor(Math.random() * 4)];
+    const kind = Math.random() > 0.5 ? "mosaic" : "plaster";
+
+    state.parts.push({
+      x: state.caliper.pivotX,
+      y: state.height * 0.14,
+      vy: Math.max(68, state.height * 0.13),
+      width,
+      height: 28,
+      tolerance,
+      kind,
+      checked: false,
+      result: null, // "match" | "wide" | "narrow"
+      fade: 1,
+    });
+  }
+
+  function updateParts(dt) {
+    if (state.mode !== "playing") return;
+
+    state.spawnTimer -= dt;
+    if (state.spawnTimer <= 0 && state.parts.filter((pt) => !pt.checked).length === 0) {
+      spawnPart();
+      state.spawnTimer = 1.6;
+    }
+
+    const tipY = getCaliperTipY();
+    const currentSpan = state.caliper.span;
+
+    for (let i = state.parts.length - 1; i >= 0; i--) {
+      const part = state.parts[i];
+      part.y += part.vy * dt;
+
+      // Collision check when part passes through the brass caliper tips
+      if (!part.checked && part.y + part.height * 0.5 >= tipY) {
+        part.checked = true;
+        const diff = currentSpan - part.width;
+        const absDiff = Math.abs(diff);
+
+        state.totalChecked += 1;
+
+        if (absDiff <= part.tolerance) {
+          part.result = "match";
+          state.totalMatched += 1;
+          const accuracyBonus = Math.round((1 - absDiff / part.tolerance) * 5);
+          state.score += 10 + accuracyBonus;
+          state.feedback.push({
+            x: part.x,
+            y: tipY - 18,
+            text: `SORTED! (${Math.round(absDiff)}px off)`,
+            color: "#2e7d4f",
+            life: 0,
+            maxLife: 1.05,
+          });
+          state.ripples.push({ x: part.x, y: tipY, life: 0, maxLife: 0.5 });
+        } else {
+          part.result = diff > 0 ? "wide" : "narrow";
+          state.feedback.push({
+            x: part.x,
+            y: tipY - 18,
+            text: diff > 0 ? `TOO WIDE (+${Math.round(absDiff)}px)` : `TOO NARROW (-${Math.round(absDiff)}px)`,
+            color: "#b5543a",
+            life: 0,
+            maxLife: 1.15,
+          });
+        }
+
+        state.precision = Math.round((state.totalMatched / state.totalChecked) * 100);
+        updateHUD();
+      }
+
+      if (part.checked) {
+        part.fade -= dt * 1.9;
+        if (part.fade <= 0 || part.y > state.height * 0.84) {
+          state.parts.splice(i, 1);
+        }
+      }
+    }
+
+    // Update floating sorting feedback labels
+    for (let i = state.feedback.length - 1; i >= 0; i--) {
+      const f = state.feedback[i];
+      f.life += dt;
+      f.y -= 28 * dt;
+      if (f.life >= f.maxLife) {
+        state.feedback.splice(i, 1);
+      }
+    }
+  }
+
   function update(dt) {
     state.time += dt;
 
@@ -410,6 +529,7 @@
     const easing = 1 - Math.exp(-12 * dt);
     state.caliper.span += (state.caliper.targetSpan - state.caliper.span) * easing;
 
+    updateParts(dt);
     updatePlayer(dt);
 
     // Update golden chalk ripples
@@ -987,12 +1107,103 @@
     ctx.restore();
   }
 
+  function drawParts() {
+    ctx.save();
+    for (const part of state.parts) {
+      const x = part.x - part.width * 0.5;
+      const y = part.y - part.height * 0.5;
+      ctx.globalAlpha = Math.max(0, part.fade);
+
+      // Tolerance bracket markers
+      const tolOuterL = part.x - part.width * 0.5 - part.tolerance;
+      const tolOuterR = part.x + part.width * 0.5 + part.tolerance;
+      ctx.strokeStyle =
+        part.result === "match"
+          ? "#2e7d4f"
+          : part.checked
+            ? "#b5543a"
+            : "rgba(45, 78, 107, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(tolOuterL, y - 4);
+      ctx.lineTo(tolOuterL, y + part.height + 4);
+      ctx.moveTo(tolOuterR, y - 4);
+      ctx.lineTo(tolOuterR, y + part.height + 4);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Part body
+      if (part.kind === "mosaic") {
+        ctx.fillStyle = part.result === "match" ? "#3c7a57" : "#2d4e6b";
+        ctx.strokeStyle = "#e2c275";
+      } else {
+        ctx.fillStyle = part.result === "match" ? "#dceee0" : "#f2e8d5";
+        ctx.strokeStyle = "#b5543a";
+      }
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(x, y, part.width, part.height, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle mosaic diamond inlay
+      if (part.kind === "mosaic") {
+        const tiles = Math.max(3, Math.floor(part.width / 22));
+        ctx.fillStyle = "rgba(226, 194, 117, 0.35)";
+        for (let i = 0; i < tiles; i++) {
+          const tx = x + ((i + 0.5) / tiles) * part.width;
+          ctx.beginPath();
+          ctx.moveTo(tx, part.y - 6);
+          ctx.lineTo(tx + 5, part.y);
+          ctx.lineTo(tx, part.y + 6);
+          ctx.lineTo(tx - 5, part.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // Required width & tolerance label
+      ctx.fillStyle = part.kind === "mosaic" ? "#fff8e8" : "#2c241d";
+      ctx.font = '700 12px Georgia, "Times New Roman", serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${part.width} ±${part.tolerance} px`, part.x, part.y + 0.5);
+    }
+    ctx.restore();
+  }
+
+  function drawFeedback() {
+    ctx.save();
+    for (const f of state.feedback) {
+      const alpha = Math.max(0, 1 - f.life / f.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.font = '700 14px Georgia, "Times New Roman", serif';
+      const w = ctx.measureText(f.text).width + 18;
+      ctx.fillStyle = "rgba(247, 238, 219, 0.94)";
+      ctx.strokeStyle = f.color;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(f.x - w * 0.5, f.y - 12, w, 24, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = f.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.restore();
+  }
+
   function render() {
     drawDomeArchitecture();
     drawScaffold();
     drawRipples();
+    drawParts();
     drawPlayer();
     drawBrassCaliper();
+    drawFeedback();
 
     if (state.mode === "playing") {
       ctx.save();
@@ -1000,7 +1211,7 @@
       ctx.font = 'italic 13px Georgia, "Times New Roman", serif';
       ctx.textAlign = "center";
       ctx.fillText(
-        "A / D or Arrows to move · W / Space to jump · Mouse to aim & click",
+        "Q / E or Scroll to match part width · A / D to move · W / Space to jump",
         state.width * 0.5,
         state.height * 0.84 + 34
       );
