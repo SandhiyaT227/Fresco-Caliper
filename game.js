@@ -87,6 +87,7 @@
     dryTimeLeft: 60,
     level: 1,
     activeLane: "left", // "left" | "right" in Level 2
+    laneSorted: { left: false, right: false },
     alertLevel: 0, // 0..100 noise alert in Level 2
     sentries: [],
     level2Unlocked: false,
@@ -238,27 +239,38 @@
       state.level2Unlocked = true;
     }
 
+    const isFinalVictory = won && state.level === 2;
+
     if (resultEyebrow) {
-      resultEyebrow.textContent = won
-        ? `Level ${state.level} Complete`
-        : `Level ${state.level} Failed`;
+      resultEyebrow.textContent = isFinalVictory
+        ? "Masterpiece Complete"
+        : won
+          ? `Level ${state.level} Complete`
+          : `Level ${state.level} Failed`;
     }
     if (resultTitle) {
-      resultTitle.textContent = won ? "Well Measured!" : reasonText || "Try Again";
+      resultTitle.textContent = isFinalVictory
+        ? "Grand Fresco Victory!"
+        : won
+          ? "Well Measured!"
+          : reasonText || "Try Again";
     }
     if (resultSummary) {
-      resultSummary.textContent = `Score ${state.score} · Precision ${state.precision ?? 0}% · Mistakes ${state.mistakes}/${state.maxMistakes}`;
+      const extra = isFinalVictory ? " · Both Lanes Sorted" : "";
+      resultSummary.textContent = `Score ${state.score} · Precision ${state.precision ?? 0}% · Mistakes ${state.mistakes}/${state.maxMistakes}${extra}`;
     }
     if (retryBtn) {
       retryBtn.textContent = `Retry Level ${state.level}`;
     }
     if (nextLevelBtn) {
       nextLevelBtn.disabled = !state.level2Unlocked;
-      nextLevelBtn.textContent = state.level2Unlocked
-        ? state.level === 1
-          ? "Start Level 2"
-          : "Replay Level 2"
-        : "Level 2 Locked";
+      nextLevelBtn.textContent = isFinalVictory
+        ? "Play From Level 1"
+        : state.level2Unlocked
+          ? state.level === 1
+            ? "Start Level 2"
+            : "Replay Level 2"
+          : "Level 2 Locked";
     }
     if (resultOverlay) {
       resultOverlay.classList.remove("hidden");
@@ -286,6 +298,7 @@
     state.mode = "playing";
     state.level = levelNum;
     state.activeLane = "left";
+    state.laneSorted = { left: false, right: false };
     state.caliper.pivotX = levelNum === 2 ? state.width * 0.3 : state.width * 0.5;
     if (levelNum === 2) {
       initSentries();
@@ -371,7 +384,11 @@
     resetBtn.addEventListener("click", resetGame);
     retryBtn.addEventListener("click", () => startLevel(state.level));
     nextLevelBtn.addEventListener("click", () => {
-      if (state.level2Unlocked) startLevel(2);
+      if (state.level === 2 && state.levelDone && state.laneSorted.left && state.laneSorted.right) {
+        startLevel(1);
+      } else if (state.level2Unlocked) {
+        startLevel(2);
+      }
     });
     processBtn.addEventListener("click", processWaitingPart);
     widthDecBtn.addEventListener("click", () => adjustCaliperWidth(-state.caliper.step));
@@ -654,6 +671,9 @@
     if (absDiff <= part.tolerance) {
       part.result = "match";
       state.totalMatched += 1;
+      if (part.lane === "left" || part.lane === "right") {
+        state.laneSorted[part.lane] = true;
+      }
       const bonus = Math.round((1 - absDiff / Math.max(1, part.tolerance)) * 5);
       const reward = 10 + bonus;
       state.score += reward;
@@ -689,12 +709,20 @@
       return;
     }
 
-    // Win condition: all parts sorted before timer dries out
-    if (state.levelQueue.length > 0) {
+    // Win / completion check when all parts in queue are finished
+    const stillActive = state.parts.some((pt) => !pt.checked);
+    if (state.levelQueue.length > 0 || stillActive) {
       state.guideMessage =
         part.result === "match"
           ? `Exact match! ${state.levelQueue.length} part(s) remaining`
           : `Mismatch (${state.mistakes}/${state.maxMistakes}) · Adjust carefully · ${state.levelQueue.length} left`;
+    } else if (
+      state.level === 2 &&
+      (!state.laneSorted.left || !state.laneSorted.right)
+    ) {
+      state.guideMessage = "Both Lane A and Lane B must be sorted to win Level 2.";
+      showResultScreen(false, "Both Lanes Required");
+      return;
     } else {
       state.guideMessage = `Level ${state.level} Complete!`;
       showResultScreen(true);
