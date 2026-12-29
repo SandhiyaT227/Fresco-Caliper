@@ -48,14 +48,51 @@
       </canvas>
 
       <div id="overlay" class="overlay">
-        <div class="overlay-card">
-          <p class="overlay-eyebrow">Level 1 · Guided Workshop</p>
-          <h2 class="overlay-title">Fresco Caliper</h2>
-          <p class="overlay-subtitle">
-            Calm beginner stage: match 5 incoming plaster-mosaic parts using
-            <strong>Q / E</strong>, the <strong>mouse wheel</strong>, or the <strong>− / +</strong> buttons.
-          </p>
-          <button id="start-btn" class="primary-btn" type="button">Begin Level 1</button>
+        <div class="overlay-card menu-card">
+          <div class="menu-ornament" aria-hidden="true">✦ ❖ ✦</div>
+
+          <div id="menu-home" class="menu-panel">
+            <p class="overlay-eyebrow">Florence · Guild Workshop</p>
+            <h2 class="overlay-title">Fresco Caliper</h2>
+            <p class="overlay-subtitle">
+              Measure wet lime plaster and mosaic tesserae with brass precision before the intonaco dries.
+            </p>
+            <div class="menu-stack">
+              <button id="start-btn" class="primary-btn" type="button">Play</button>
+              <button id="levels-btn" class="secondary-btn" type="button">Level Selection</button>
+              <button id="instructions-btn" class="secondary-btn" type="button">Instructions</button>
+            </div>
+          </div>
+
+          <div id="menu-levels" class="menu-panel hidden">
+            <p class="overlay-eyebrow">Select Commission</p>
+            <h2 class="overlay-title">Level Selection</h2>
+            <div class="level-grid">
+              <button id="select-l1-btn" class="level-card" type="button">
+                <span class="level-badge">Level I</span>
+                <strong class="level-name">Guided Dome</strong>
+                <span class="level-meta">5 Parts · 60s Plaster · Beginner</span>
+              </button>
+              <button id="select-l2-btn" class="level-card" type="button" disabled>
+                <span id="l2-badge" class="level-badge locked">Level II · Locked</span>
+                <strong class="level-name">Split Vault &amp; Sentries</strong>
+                <span class="level-meta">7 Parts · 42s Plaster · Dual Lanes</span>
+              </button>
+            </div>
+            <button id="levels-back-btn" class="secondary-btn menu-back-btn" type="button">Back to Menu</button>
+          </div>
+
+          <div id="menu-instructions" class="menu-panel hidden">
+            <p class="overlay-eyebrow">Apprentice Handbook</p>
+            <h2 class="overlay-title">Instructions</h2>
+            <ul class="guide-list">
+              <li><strong>Adjust Caliper:</strong> Scroll wheel, <code>Q</code> / <code>E</code>, or HUD <code>−</code> / <code>+</code></li>
+              <li><strong>Process Part:</strong> Click <strong>Process</strong>, press <code>Enter</code>, or click canvas</li>
+              <li><strong>Move Artisan:</strong> <code>A</code> / <code>D</code> or Arrows · <code>W</code> / <code>Space</code> to jump</li>
+              <li><strong>Level 2 Lanes:</strong> Press <code>Tab</code>, <code>1</code>, or <code>2</code> to switch lanes; avoid noisy rapid clicks near sentries</li>
+            </ul>
+            <button id="instructions-back-btn" class="secondary-btn menu-back-btn" type="button">Back to Menu</button>
+          </div>
         </div>
       </div>
 

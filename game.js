@@ -13,6 +13,16 @@
   const ctx = canvas.getContext("2d");
   const stage = document.getElementById("canvas-stage");
   const overlay = document.getElementById("overlay");
+  const menuHome = document.getElementById("menu-home");
+  const menuLevels = document.getElementById("menu-levels");
+  const menuInstructions = document.getElementById("menu-instructions");
+  const levelsBtn = document.getElementById("levels-btn");
+  const instructionsBtn = document.getElementById("instructions-btn");
+  const selectL1Btn = document.getElementById("select-l1-btn");
+  const selectL2Btn = document.getElementById("select-l2-btn");
+  const l2Badge = document.getElementById("l2-badge");
+  const levelsBackBtn = document.getElementById("levels-back-btn");
+  const instructionsBackBtn = document.getElementById("instructions-back-btn");
   const resultOverlay = document.getElementById("result-overlay");
   const resultEyebrow = document.getElementById("result-eyebrow");
   const resultTitle = document.getElementById("result-title");
@@ -233,6 +243,20 @@
     }
   }
 
+  function showMenuPanel(panel) {
+    if (menuHome) menuHome.classList.toggle("hidden", panel !== "home");
+    if (menuLevels) menuLevels.classList.toggle("hidden", panel !== "levels");
+    if (menuInstructions) menuInstructions.classList.toggle("hidden", panel !== "instructions");
+
+    if (selectL2Btn && l2Badge) {
+      selectL2Btn.disabled = !state.level2Unlocked;
+      l2Badge.textContent = state.level2Unlocked
+        ? "Level II · Unlocked"
+        : "Level II · Locked";
+      l2Badge.classList.toggle("locked", !state.level2Unlocked);
+    }
+  }
+
   function showResultScreen(won, reasonText) {
     state.levelDone = true;
     if (won && state.level === 1) {
@@ -361,6 +385,7 @@
     state.levelDone = false;
     state.guideMessage = "";
     state.mode = "menu";
+    showMenuPanel("home");
     overlay.classList.remove("hidden");
     if (resultOverlay) resultOverlay.classList.add("hidden");
     updateHUD();
@@ -381,6 +406,14 @@
     window.addEventListener("resize", resizeCanvas);
 
     startBtn.addEventListener("click", startGame);
+    levelsBtn.addEventListener("click", () => showMenuPanel("levels"));
+    instructionsBtn.addEventListener("click", () => showMenuPanel("instructions"));
+    levelsBackBtn.addEventListener("click", () => showMenuPanel("home"));
+    instructionsBackBtn.addEventListener("click", () => showMenuPanel("home"));
+    selectL1Btn.addEventListener("click", () => startLevel(1));
+    selectL2Btn.addEventListener("click", () => {
+      if (state.level2Unlocked) startLevel(2);
+    });
     resetBtn.addEventListener("click", resetGame);
     retryBtn.addEventListener("click", () => startLevel(state.level));
     nextLevelBtn.addEventListener("click", () => {
