@@ -73,7 +73,19 @@
     spawnTimer: 0.6,
     totalChecked: 0,
     totalMatched: 0,
+    level: 1,
+    levelQueue: [],
+    levelDone: false,
+    guideMessage: "",
   };
+
+  const LEVEL_1_PARTS = [
+    { width: 140, tolerance: 20, kind: "plaster" },
+    { width: 180, tolerance: 18, kind: "mosaic" },
+    { width: 110, tolerance: 18, kind: "plaster" },
+    { width: 210, tolerance: 18, kind: "mosaic" },
+    { width: 150, tolerance: 16, kind: "plaster" },
+  ];
 
   // Create a subtle offscreen lime plaster texture pattern
   function buildPlasterPattern() {
@@ -178,9 +190,13 @@
     state.precision = null;
     state.parts = [];
     state.feedback = [];
-    state.spawnTimer = 0.5;
+    state.spawnTimer = 0.6;
     state.totalChecked = 0;
     state.totalMatched = 0;
+    state.level = 1;
+    state.levelQueue = LEVEL_1_PARTS.map((item) => ({ ...item }));
+    state.levelDone = false;
+    state.guideMessage = "Level 1 · Use Q / E, Scroll, or − / + to match the part width";
     overlay.classList.add("hidden");
     updateHUD();
   }
@@ -206,6 +222,10 @@
     state.spawnTimer = 0.6;
     state.totalChecked = 0;
     state.totalMatched = 0;
+    state.level = 1;
+    state.levelQueue = [];
+    state.levelDone = false;
+    state.guideMessage = "";
     state.mode = "menu";
     overlay.classList.remove("hidden");
     updateHUD();
@@ -421,33 +441,39 @@
   }
 
   function spawnPart() {
-    const minW = Math.max(state.caliper.minSpan + 16, 60);
-    const maxW = Math.max(minW + 40, state.caliper.maxSpan - 16);
-    const width = Math.round((minW + Math.random() * (maxW - minW)) / 5) * 5;
-    const tolerance = [10, 12, 14, 16][Math.floor(Math.random() * 4)];
-    const kind = Math.random() > 0.5 ? "mosaic" : "plaster";
+    if (state.levelQueue.length > 0) {
+      const next = state.levelQueue.shift();
+      const clampedW = clampCaliper(next.width);
+      state.parts.push({
+        x: state.caliper.pivotX,
+        y: state.height * 0.14,
+        vy: Math.max(46, state.height * 0.085), // Calm beginner descent speed
+        width: clampedW,
+        height: 30,
+        tolerance: next.tolerance,
+        kind: next.kind,
+        checked: false,
+        result: null,
+        fade: 1,
+      });
+      return;
+    }
 
-    state.parts.push({
-      x: state.caliper.pivotX,
-      y: state.height * 0.14,
-      vy: Math.max(68, state.height * 0.13),
-      width,
-      height: 28,
-      tolerance,
-      kind,
-      checked: false,
-      result: null, // "match" | "wide" | "narrow"
-      fade: 1,
-    });
+    state.levelDone = true;
+    state.guideMessage = `Level 1 Complete! Score ${state.score} · Precision ${state.precision ?? 0}% · Press R to replay`;
   }
 
   function updateParts(dt) {
     if (state.mode !== "playing") return;
 
     state.spawnTimer -= dt;
-    if (state.spawnTimer <= 0 && state.parts.filter((pt) => !pt.checked).length === 0) {
+    if (
+      !state.levelDone &&
+      state.spawnTimer <= 0 &&
+      state.parts.filter((pt) => !pt.checked).length === 0
+    ) {
       spawnPart();
-      state.spawnTimer = 1.6;
+      state.spawnTimer = 1.9;
     }
 
     const tipY = getCaliperTipY();
@@ -492,6 +518,15 @@
         }
 
         state.precision = Math.round((state.totalMatched / state.totalChecked) * 100);
+        if (state.levelQueue.length > 0) {
+          state.guideMessage =
+            part.result === "match"
+              ? `Great match! ${state.levelQueue.length} beginner part(s) remaining`
+              : `Adjust closer with Q / E or Scroll · ${state.levelQueue.length} left`;
+        } else {
+          state.levelDone = true;
+          state.guideMessage = `Level 1 Complete! Score ${state.score} · Precision ${state.precision}% · Press R to replay`;
+        }
         updateHUD();
       }
 
@@ -1207,14 +1242,26 @@
 
     if (state.mode === "playing") {
       ctx.save();
-      ctx.fillStyle = "rgba(247, 238, 219, 0.92)";
-      ctx.font = 'italic 13px Georgia, "Times New Roman", serif';
+      const msg =
+        state.guideMessage ||
+        "Q / E or Scroll to match part width · A / D to move · W / Space to jump";
+      ctx.font = '600 13px Georgia, "Times New Roman", serif';
+      const mw = ctx.measureText(msg).width + 26;
+      const mx = state.width * 0.5 - mw * 0.5;
+      const my = state.height * 0.84 + 22;
+
+      ctx.fillStyle = "rgba(44, 36, 29, 0.84)";
+      ctx.strokeStyle = "rgba(226, 194, 117, 0.65)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(mx, my, mw, 26, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#f7eedb";
       ctx.textAlign = "center";
-      ctx.fillText(
-        "Q / E or Scroll to match part width · A / D to move · W / Space to jump",
-        state.width * 0.5,
-        state.height * 0.84 + 34
-      );
+      ctx.textBaseline = "middle";
+      ctx.fillText(msg, state.width * 0.5, my + 13.5);
       ctx.restore();
     }
   }
