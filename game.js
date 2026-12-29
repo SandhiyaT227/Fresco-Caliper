@@ -55,6 +55,11 @@
     score: 0,
     precision: null,
     plasterPattern: null,
+    bgCacheCanvas: null,
+    bgCacheLevel: null,
+    bgCacheW: 0,
+    bgCacheH: 0,
+    bgCacheDpr: 0,
     pointer: {
       x: 0,
       y: 0,
@@ -263,6 +268,7 @@
 
     // Re-center caliper pivot on resize
     const minDim = Math.min(state.width, state.height);
+    state.bgCacheW = 0; // Invalidate cached dome backdrop on resize
     state.caliper.pivotX = state.level === 2
       ? (state.activeLane === "left" ? state.width * 0.3 : state.width * 0.7)
       : state.width * 0.5;
@@ -1087,7 +1093,7 @@
     }
   }
 
-  function drawDomeArchitecture() {
+  function renderDomeToContext(targetCtx) {
     const { width, height } = state;
     const cx = width * 0.5;
     const domeBaseY = height * 0.96;
@@ -1098,7 +1104,7 @@
 
     // Warm interior dome gradient (richer twilight lapis & ochre in Level 2)
     const isL2 = state.level === 2;
-    const bg = ctx.createRadialGradient(
+    const bg = targetCtx.createRadialGradient(
       cx,
       oculusY + 20,
       Math.min(width, height) * 0.04,
@@ -1117,17 +1123,17 @@
       bg.addColorStop(0.65, "#cbb28b");
       bg.addColorStop(1, "#6f563d");
     }
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
+    targetCtx.fillStyle = bg;
+    targetCtx.fillRect(0, 0, width, height);
 
     // Soft lime plaster texture overlay
     if (state.plasterPattern) {
-      ctx.fillStyle = state.plasterPattern;
-      ctx.fillRect(0, 0, width, height);
+      targetCtx.fillStyle = state.plasterPattern;
+      targetCtx.fillRect(0, 0, width, height);
     }
 
     // Converging stone dome ribs
-    ctx.save();
+    targetCtx.save();
     const ribCount = 8;
     for (let i = 0; i <= ribCount; i++) {
       const t = i / ribCount;
@@ -1136,94 +1142,119 @@
       const ctrlX = cx + (t - 0.5) * width * 0.86;
       const ctrlY = height * 0.34;
 
-      ctx.strokeStyle = "rgba(92, 69, 48, 0.28)";
-      ctx.lineWidth = Math.max(2, width * 0.008);
-      ctx.beginPath();
-      ctx.moveTo(topX, oculusY);
-      ctx.quadraticCurveTo(ctrlX, ctrlY, botX, domeBaseY + 24);
-      ctx.stroke();
+      targetCtx.strokeStyle = "rgba(92, 69, 48, 0.28)";
+      targetCtx.lineWidth = Math.max(2, width * 0.008);
+      targetCtx.beginPath();
+      targetCtx.moveTo(topX, oculusY);
+      targetCtx.quadraticCurveTo(ctrlX, ctrlY, botX, domeBaseY + 24);
+      targetCtx.stroke();
 
       // Highlight edge on each rib
-      ctx.strokeStyle = "rgba(255, 244, 214, 0.32)";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(topX + 2, oculusY);
-      ctx.quadraticCurveTo(ctrlX + 3, ctrlY, botX + 4, domeBaseY + 24);
-      ctx.stroke();
+      targetCtx.strokeStyle = "rgba(255, 244, 214, 0.32)";
+      targetCtx.lineWidth = 1.5;
+      targetCtx.beginPath();
+      targetCtx.moveTo(topX + 2, oculusY);
+      targetCtx.quadraticCurveTo(ctrlX + 3, ctrlY, botX + 4, domeBaseY + 24);
+      targetCtx.stroke();
     }
-    ctx.restore();
+    targetCtx.restore();
 
     // Curved mosaic tile bands across the dome vault
-    drawMosaicBand(cx, height * 0.24, width * 0.44, height * 0.055, 24, "#2d4e6b", "#c49a45", "#efe6d5");
-    drawMosaicBand(cx, height * 0.46, width * 0.56, height * 0.075, 30, "#b5543a", "#e2c275", "#2d4e6b");
-    drawMosaicBand(cx, height * 0.72, width * 0.68, height * 0.095, 36, "#2d4e6b", "#b5543a", "#e2c275");
+    drawMosaicBand(targetCtx, cx, height * 0.24, width * 0.44, height * 0.055, 24, "#2d4e6b", "#c49a45", "#efe6d5");
+    drawMosaicBand(targetCtx, cx, height * 0.46, width * 0.56, height * 0.075, 30, "#b5543a", "#e2c275", "#2d4e6b");
+    drawMosaicBand(targetCtx, cx, height * 0.72, width * 0.68, height * 0.095, 36, "#2d4e6b", "#b5543a", "#e2c275");
 
     // Fresh lime plaster (intonaco) work patches
-    drawLimePlasterPatch(cx - width * 0.22, height * 0.38, width * 0.14, height * 0.11, -0.14);
-    drawLimePlasterPatch(cx + width * 0.24, height * 0.52, width * 0.13, height * 0.1, 0.12);
-    drawLimePlasterPatch(cx, height * 0.61, width * 0.19, height * 0.12, 0.03);
+    drawLimePlasterPatch(targetCtx, cx - width * 0.22, height * 0.38, width * 0.14, height * 0.11, -0.14);
+    drawLimePlasterPatch(targetCtx, cx + width * 0.24, height * 0.52, width * 0.13, height * 0.1, 0.12);
+    drawLimePlasterPatch(targetCtx, cx, height * 0.61, width * 0.19, height * 0.12, 0.03);
 
     // Sunlit oculus sky aperture at top center
-    ctx.save();
-    // Sunbeams streaming into the dome
-    const beamGrad = ctx.createLinearGradient(cx, oculusY, cx, height * 0.78);
+    targetCtx.save();
+    const beamGrad = targetCtx.createLinearGradient(cx, oculusY, cx, height * 0.78);
     beamGrad.addColorStop(0, "rgba(255, 248, 214, 0.36)");
     beamGrad.addColorStop(0.55, "rgba(255, 236, 179, 0.10)");
     beamGrad.addColorStop(1, "rgba(255, 236, 179, 0)");
-    ctx.fillStyle = beamGrad;
-    ctx.beginPath();
-    ctx.moveTo(cx - oculusRx * 0.9, oculusY);
-    ctx.lineTo(cx + oculusRx * 0.9, oculusY);
-    ctx.lineTo(cx + width * 0.28, height * 0.85);
-    ctx.lineTo(cx - width * 0.28, height * 0.85);
-    ctx.closePath();
-    ctx.fill();
+    targetCtx.fillStyle = beamGrad;
+    targetCtx.beginPath();
+    targetCtx.moveTo(cx - oculusRx * 0.9, oculusY);
+    targetCtx.lineTo(cx + oculusRx * 0.9, oculusY);
+    targetCtx.lineTo(cx + width * 0.28, height * 0.85);
+    targetCtx.lineTo(cx - width * 0.28, height * 0.85);
+    targetCtx.closePath();
+    targetCtx.fill();
 
     // Oculus stone rim
-    ctx.fillStyle = "#4d3c2d";
-    ctx.beginPath();
-    ctx.ellipse(cx, oculusY, oculusRx + 10, oculusRy + 7, 0, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.fillStyle = "#4d3c2d";
+    targetCtx.beginPath();
+    targetCtx.ellipse(cx, oculusY, oculusRx + 10, oculusRy + 7, 0, 0, Math.PI * 2);
+    targetCtx.fill();
 
     // Oculus sky opening
-    const skyGrad = ctx.createRadialGradient(cx, oculusY - 4, 4, cx, oculusY, oculusRx);
+    const skyGrad = targetCtx.createRadialGradient(cx, oculusY - 4, 4, cx, oculusY, oculusRx);
     skyGrad.addColorStop(0, "#fffdf5");
     skyGrad.addColorStop(0.6, "#b8d9eb");
     skyGrad.addColorStop(1, "#6f9ab5");
-    ctx.fillStyle = skyGrad;
-    ctx.beginPath();
-    ctx.ellipse(cx, oculusY, oculusRx, oculusRy, 0, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.fillStyle = skyGrad;
+    targetCtx.beginPath();
+    targetCtx.ellipse(cx, oculusY, oculusRx, oculusRy, 0, 0, Math.PI * 2);
+    targetCtx.fill();
 
     // Gold inner trim
-    ctx.strokeStyle = "#d9b763";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.ellipse(cx, oculusY, oculusRx + 3, oculusRy + 2, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    targetCtx.strokeStyle = "#d9b763";
+    targetCtx.lineWidth = 2.5;
+    targetCtx.beginPath();
+    targetCtx.ellipse(cx, oculusY, oculusRx + 3, oculusRy + 2, 0, 0, Math.PI * 2);
+    targetCtx.stroke();
+    targetCtx.restore();
 
     // Subtle dark outer arch vignette for depth
-    ctx.save();
-    ctx.strokeStyle = "rgba(44, 32, 22, 0.42)";
-    ctx.lineWidth = Math.max(10, width * 0.018);
-    ctx.beginPath();
-    ctx.arc(cx, domeBaseY, domeR, Math.PI * 1.05, Math.PI * 1.95);
-    ctx.stroke();
-    ctx.restore();
+    targetCtx.save();
+    targetCtx.strokeStyle = "rgba(44, 32, 22, 0.42)";
+    targetCtx.lineWidth = Math.max(10, width * 0.018);
+    targetCtx.beginPath();
+    targetCtx.arc(cx, domeBaseY, domeR, Math.PI * 1.05, Math.PI * 1.95);
+    targetCtx.stroke();
+    targetCtx.restore();
   }
 
-  function drawMosaicBand(cx, y, halfSpan, archDrop, count, c1, c2, c3) {
-    ctx.save();
+  function drawDomeArchitecture() {
+    const { width, height, dpr, level } = state;
+    if (
+      !state.bgCacheCanvas ||
+      state.bgCacheW !== width ||
+      state.bgCacheH !== height ||
+      state.bgCacheDpr !== dpr ||
+      state.bgCacheLevel !== level
+    ) {
+      if (!state.bgCacheCanvas) {
+        state.bgCacheCanvas = document.createElement("canvas");
+      }
+      state.bgCacheCanvas.width = Math.max(1, Math.floor(width * dpr));
+      state.bgCacheCanvas.height = Math.max(1, Math.floor(height * dpr));
+      const bctx = state.bgCacheCanvas.getContext("2d");
+      bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderDomeToContext(bctx);
+      state.bgCacheW = width;
+      state.bgCacheH = height;
+      state.bgCacheDpr = dpr;
+      state.bgCacheLevel = level;
+    }
+
+    ctx.drawImage(state.bgCacheCanvas, 0, 0, width, height);
+  }
+
+  function drawMosaicBand(targetCtx, cx, y, halfSpan, archDrop, count, c1, c2, c3) {
+    targetCtx.save();
     const bandH = Math.max(10, Math.min(18, state.height * 0.026));
 
     // Backing strip
-    ctx.strokeStyle = "rgba(44, 36, 29, 0.25)";
-    ctx.lineWidth = bandH + 4;
-    ctx.beginPath();
-    ctx.moveTo(cx - halfSpan, y + archDrop);
-    ctx.quadraticCurveTo(cx, y - archDrop, cx + halfSpan, y + archDrop);
-    ctx.stroke();
+    targetCtx.strokeStyle = "rgba(44, 36, 29, 0.25)";
+    targetCtx.lineWidth = bandH + 4;
+    targetCtx.beginPath();
+    targetCtx.moveTo(cx - halfSpan, y + archDrop);
+    targetCtx.quadraticCurveTo(cx, y - archDrop, cx + halfSpan, y + archDrop);
+    targetCtx.stroke();
 
     // Alternating diamond mosaic tesserae
     for (let i = 0; i <= count; i++) {
@@ -1233,50 +1264,50 @@
       const py = omt * omt * (y + archDrop) + 2 * omt * t * (y - archDrop) + t * t * (y + archDrop);
       const s = bandH * 0.46;
 
-      ctx.fillStyle = i % 3 === 0 ? c1 : i % 3 === 1 ? c2 : c3;
-      ctx.beginPath();
-      ctx.moveTo(px, py - s);
-      ctx.lineTo(px + s * 0.9, py);
-      ctx.lineTo(px, py + s);
-      ctx.lineTo(px - s * 0.9, py);
-      ctx.closePath();
-      ctx.fill();
+      targetCtx.fillStyle = i % 3 === 0 ? c1 : i % 3 === 1 ? c2 : c3;
+      targetCtx.beginPath();
+      targetCtx.moveTo(px, py - s);
+      targetCtx.lineTo(px + s * 0.9, py);
+      targetCtx.lineTo(px, py + s);
+      targetCtx.lineTo(px - s * 0.9, py);
+      targetCtx.closePath();
+      targetCtx.fill();
 
-      ctx.strokeStyle = "rgba(44, 36, 29, 0.22)";
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
+      targetCtx.strokeStyle = "rgba(44, 36, 29, 0.22)";
+      targetCtx.lineWidth = 0.8;
+      targetCtx.stroke();
     }
-    ctx.restore();
+    targetCtx.restore();
   }
 
-  function drawLimePlasterPatch(x, y, rx, ry, angle) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
+  function drawLimePlasterPatch(targetCtx, x, y, rx, ry, angle) {
+    targetCtx.save();
+    targetCtx.translate(x, y);
+    targetCtx.rotate(angle);
 
     // Subtle recessed edge shadow
-    ctx.fillStyle = "rgba(88, 69, 49, 0.16)";
-    ctx.beginPath();
-    ctx.ellipse(2, 3, rx * 1.03, ry * 1.04, 0, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.fillStyle = "rgba(88, 69, 49, 0.16)";
+    targetCtx.beginPath();
+    targetCtx.ellipse(2, 3, rx * 1.03, ry * 1.04, 0, 0, Math.PI * 2);
+    targetCtx.fill();
 
     // Fresh wet lime plaster surface
-    const pGrad = ctx.createRadialGradient(-rx * 0.2, -ry * 0.2, 4, 0, 0, rx);
+    const pGrad = targetCtx.createRadialGradient(-rx * 0.2, -ry * 0.2, 4, 0, 0, rx);
     pGrad.addColorStop(0, "rgba(248, 243, 232, 0.9)");
     pGrad.addColorStop(0.75, "rgba(235, 224, 202, 0.78)");
     pGrad.addColorStop(1, "rgba(216, 200, 172, 0.55)");
-    ctx.fillStyle = pGrad;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.fillStyle = pGrad;
+    targetCtx.beginPath();
+    targetCtx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    targetCtx.fill();
 
-    ctx.strokeStyle = "rgba(181, 84, 58, 0.28)";
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 4]);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    targetCtx.strokeStyle = "rgba(181, 84, 58, 0.28)";
+    targetCtx.lineWidth = 1.5;
+    targetCtx.setLineDash([4, 4]);
+    targetCtx.stroke();
+    targetCtx.setLineDash([]);
 
-    ctx.restore();
+    targetCtx.restore();
   }
 
   function drawScaffold() {
