@@ -30,6 +30,7 @@
     lastFrameTime: 0,
     score: 0,
     precision: null,
+    plasterPattern: null,
     pointer: {
       x: 0,
       y: 0,
@@ -43,6 +44,39 @@
       targetSpan: 140,
     },
   };
+
+  // Create a subtle offscreen lime plaster texture pattern
+  function buildPlasterPattern() {
+    const tile = document.createElement("canvas");
+    tile.width = 96;
+    tile.height = 96;
+    const tctx = tile.getContext("2d");
+
+    tctx.fillStyle = "rgba(255, 248, 232, 0.0)";
+    tctx.fillRect(0, 0, 96, 96);
+
+    // Soft trowel speckles (deterministic pseudo-random)
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < 160; i++) {
+      const x = rand() * 96;
+      const y = rand() * 96;
+      const r = 0.6 + rand() * 1.4;
+      tctx.fillStyle =
+        rand() > 0.5
+          ? `rgba(255, 250, 238, ${0.08 + rand() * 0.12})`
+          : `rgba(120, 98, 72, ${0.04 + rand() * 0.07})`;
+      tctx.beginPath();
+      tctx.arc(x, y, r, 0, Math.PI * 2);
+      tctx.fill();
+    }
+
+    state.plasterPattern = ctx.createPattern(tile, "repeat");
+  }
 
   // ---------------------------------------------------------------------------
   // Responsive HiDPI Canvas Setup
@@ -170,45 +204,365 @@
     state.caliper.span += (state.caliper.targetSpan - state.caliper.span) * easing;
   }
 
-  function drawPlasterBackground() {
+  function drawDomeArchitecture() {
     const { width, height } = state;
+    const cx = width * 0.5;
+    const domeBaseY = height * 0.96;
+    const domeR = Math.max(width * 0.58, height * 0.98);
+    const oculusY = height * 0.085;
+    const oculusRx = Math.min(width * 0.11, 88);
+    const oculusRy = Math.max(12, oculusRx * 0.28);
 
-    // Warm fresco plaster gradient
+    // Warm interior dome gradient
     const bg = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.42,
-      Math.min(width, height) * 0.08,
-      width * 0.5,
-      height * 0.5,
-      Math.max(width, height) * 0.78
+      cx,
+      oculusY + 20,
+      Math.min(width, height) * 0.04,
+      cx,
+      height * 0.55,
+      Math.max(width, height) * 0.92
     );
-    bg.addColorStop(0, "#f5eee0");
-    bg.addColorStop(0.65, "#e6d8be");
-    bg.addColorStop(1, "#d1bf9e");
+    bg.addColorStop(0, "#f7e8c1");
+    bg.addColorStop(0.28, "#e6d2ab");
+    bg.addColorStop(0.65, "#cbb28b");
+    bg.addColorStop(1, "#6f563d");
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle Renaissance drafting grid
-    const gridSize = 40;
+    // Soft lime plaster texture overlay
+    if (state.plasterPattern) {
+      ctx.fillStyle = state.plasterPattern;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Converging stone dome ribs
     ctx.save();
-    ctx.strokeStyle = "rgba(110, 95, 80, 0.12)";
-    ctx.lineWidth = 1;
+    const ribCount = 8;
+    for (let i = 0; i <= ribCount; i++) {
+      const t = i / ribCount;
+      const topX = cx + (t - 0.5) * oculusRx * 1.9;
+      const botX = cx + (t - 0.5) * width * 1.28;
+      const ctrlX = cx + (t - 0.5) * width * 0.86;
+      const ctrlY = height * 0.34;
+
+      ctx.strokeStyle = "rgba(92, 69, 48, 0.28)";
+      ctx.lineWidth = Math.max(2, width * 0.008);
+      ctx.beginPath();
+      ctx.moveTo(topX, oculusY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, botX, domeBaseY + 24);
+      ctx.stroke();
+
+      // Highlight edge on each rib
+      ctx.strokeStyle = "rgba(255, 244, 214, 0.32)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(topX + 2, oculusY);
+      ctx.quadraticCurveTo(ctrlX + 3, ctrlY, botX + 4, domeBaseY + 24);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Curved mosaic tile bands across the dome vault
+    drawMosaicBand(cx, height * 0.24, width * 0.44, height * 0.055, 24, "#2d4e6b", "#c49a45", "#efe6d5");
+    drawMosaicBand(cx, height * 0.46, width * 0.56, height * 0.075, 30, "#b5543a", "#e2c275", "#2d4e6b");
+    drawMosaicBand(cx, height * 0.72, width * 0.68, height * 0.095, 36, "#2d4e6b", "#b5543a", "#e2c275");
+
+    // Fresh lime plaster (intonaco) work patches
+    drawLimePlasterPatch(cx - width * 0.22, height * 0.38, width * 0.14, height * 0.11, -0.14);
+    drawLimePlasterPatch(cx + width * 0.24, height * 0.52, width * 0.13, height * 0.1, 0.12);
+    drawLimePlasterPatch(cx, height * 0.61, width * 0.19, height * 0.12, 0.03);
+
+    // Sunlit oculus sky aperture at top center
+    ctx.save();
+    // Sunbeams streaming into the dome
+    const beamGrad = ctx.createLinearGradient(cx, oculusY, cx, height * 0.78);
+    beamGrad.addColorStop(0, "rgba(255, 248, 214, 0.36)");
+    beamGrad.addColorStop(0.55, "rgba(255, 236, 179, 0.10)");
+    beamGrad.addColorStop(1, "rgba(255, 236, 179, 0)");
+    ctx.fillStyle = beamGrad;
     ctx.beginPath();
-    for (let x = gridSize; x < width; x += gridSize) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-    }
-    for (let y = gridSize; y < height; y += gridSize) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-    }
+    ctx.moveTo(cx - oculusRx * 0.9, oculusY);
+    ctx.lineTo(cx + oculusRx * 0.9, oculusY);
+    ctx.lineTo(cx + width * 0.28, height * 0.85);
+    ctx.lineTo(cx - width * 0.28, height * 0.85);
+    ctx.closePath();
+    ctx.fill();
+
+    // Oculus stone rim
+    ctx.fillStyle = "#4d3c2d";
+    ctx.beginPath();
+    ctx.ellipse(cx, oculusY, oculusRx + 10, oculusRy + 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Oculus sky opening
+    const skyGrad = ctx.createRadialGradient(cx, oculusY - 4, 4, cx, oculusY, oculusRx);
+    skyGrad.addColorStop(0, "#fffdf5");
+    skyGrad.addColorStop(0.6, "#b8d9eb");
+    skyGrad.addColorStop(1, "#6f9ab5");
+    ctx.fillStyle = skyGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, oculusY, oculusRx, oculusRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Gold inner trim
+    ctx.strokeStyle = "#d9b763";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, oculusY, oculusRx + 3, oculusRy + 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Subtle dark outer arch vignette for depth
+    ctx.save();
+    ctx.strokeStyle = "rgba(44, 32, 22, 0.42)";
+    ctx.lineWidth = Math.max(10, width * 0.018);
+    ctx.beginPath();
+    ctx.arc(cx, domeBaseY, domeR, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawMosaicBand(cx, y, halfSpan, archDrop, count, c1, c2, c3) {
+    ctx.save();
+    const bandH = Math.max(10, Math.min(18, state.height * 0.026));
+
+    // Backing strip
+    ctx.strokeStyle = "rgba(44, 36, 29, 0.25)";
+    ctx.lineWidth = bandH + 4;
+    ctx.beginPath();
+    ctx.moveTo(cx - halfSpan, y + archDrop);
+    ctx.quadraticCurveTo(cx, y - archDrop, cx + halfSpan, y + archDrop);
     ctx.stroke();
 
-    // Inner fresco border frame
-    const pad = 16;
-    ctx.strokeStyle = "rgba(181, 84, 58, 0.35)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(pad, pad, Math.max(0, width - pad * 2), Math.max(0, height - pad * 2));
+    // Alternating diamond mosaic tesserae
+    for (let i = 0; i <= count; i++) {
+      const t = i / count;
+      const omt = 1 - t;
+      const px = omt * omt * (cx - halfSpan) + 2 * omt * t * cx + t * t * (cx + halfSpan);
+      const py = omt * omt * (y + archDrop) + 2 * omt * t * (y - archDrop) + t * t * (y + archDrop);
+      const s = bandH * 0.46;
+
+      ctx.fillStyle = i % 3 === 0 ? c1 : i % 3 === 1 ? c2 : c3;
+      ctx.beginPath();
+      ctx.moveTo(px, py - s);
+      ctx.lineTo(px + s * 0.9, py);
+      ctx.lineTo(px, py + s);
+      ctx.lineTo(px - s * 0.9, py);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(44, 36, 29, 0.22)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawLimePlasterPatch(x, y, rx, ry, angle) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    // Subtle recessed edge shadow
+    ctx.fillStyle = "rgba(88, 69, 49, 0.16)";
+    ctx.beginPath();
+    ctx.ellipse(2, 3, rx * 1.03, ry * 1.04, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fresh wet lime plaster surface
+    const pGrad = ctx.createRadialGradient(-rx * 0.2, -ry * 0.2, 4, 0, 0, rx);
+    pGrad.addColorStop(0, "rgba(248, 243, 232, 0.9)");
+    pGrad.addColorStop(0.75, "rgba(235, 224, 202, 0.78)");
+    pGrad.addColorStop(1, "rgba(216, 200, 172, 0.55)");
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(181, 84, 58, 0.28)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.restore();
+  }
+
+  function drawScaffold() {
+    const { width, height } = state;
+    const postInset = Math.max(24, width * 0.06);
+    const leftPostX = postInset;
+    const rightPostX = width - postInset;
+    const topY = height * 0.28;
+    const botY = height - 4;
+    const upperDeckY = height * 0.58;
+    const lowerDeckY = height * 0.84;
+    const sideDeckW = Math.min(width * 0.24, 210);
+
+    ctx.save();
+
+    // Cross-bracing behind side platforms
+    ctx.strokeStyle = "rgba(92, 61, 36, 0.72)";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    // Left bay brace
+    ctx.moveTo(leftPostX, upperDeckY);
+    ctx.lineTo(leftPostX + sideDeckW - 22, lowerDeckY);
+    ctx.moveTo(leftPostX + sideDeckW - 22, upperDeckY);
+    ctx.lineTo(leftPostX, lowerDeckY);
+    // Right bay brace
+    ctx.moveTo(rightPostX, upperDeckY);
+    ctx.lineTo(rightPostX - sideDeckW + 22, lowerDeckY);
+    ctx.moveTo(rightPostX - sideDeckW + 22, upperDeckY);
+    ctx.lineTo(rightPostX, lowerDeckY);
+    ctx.stroke();
+
+    // Vertical timber poles
+    const poles = [
+      leftPostX,
+      leftPostX + sideDeckW - 22,
+      rightPostX - sideDeckW + 22,
+      rightPostX,
+    ];
+    for (const px of poles) {
+      drawTimberPost(px, topY, botY, 10);
+    }
+
+    // Upper left and right artist platforms
+    drawTimberPlatform(leftPostX - 8, upperDeckY, sideDeckW + 10, 14);
+    drawTimberPlatform(rightPostX - sideDeckW - 2, upperDeckY, sideDeckW + 10, 14);
+
+    // Full lower walkway platform
+    drawTimberPlatform(leftPostX - 10, lowerDeckY, rightPostX - leftPostX + 20, 16);
+
+    // Rope lashings at joints
+    const ropeY = [upperDeckY + 2, lowerDeckY + 2];
+    for (const px of poles) {
+      for (const ry of ropeY) {
+        drawRopeLashing(px, ry);
+      }
+    }
+
+    // Terracotta pigment pots resting on upper platforms
+    drawPigmentPot(leftPostX + 36, upperDeckY, "#b5543a");
+    drawPigmentPot(leftPostX + 60, upperDeckY, "#2d4e6b");
+    drawPigmentPot(rightPostX - 48, upperDeckY, "#c49a45");
+    drawPigmentPot(rightPostX - 72, upperDeckY, "#5d7d52");
+
+    // Decorative corner medallions on the lower frame
+    drawCornerMedallion(leftPostX + 18, height * 0.14);
+    drawCornerMedallion(rightPostX - 18, height * 0.14);
+
+    ctx.restore();
+  }
+
+  function drawTimberPost(x, y1, y2, w) {
+    const grad = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+    grad.addColorStop(0, "#4b321e");
+    grad.addColorStop(0.45, "#875c38");
+    grad.addColorStop(1, "#3f2917");
+    ctx.fillStyle = grad;
+    ctx.fillRect(x - w / 2, y1, w, y2 - y1);
+  }
+
+  function drawTimberPlatform(x, y, w, h) {
+    // Drop shadow
+    ctx.fillStyle = "rgba(28, 19, 12, 0.35)";
+    ctx.fillRect(x + 2, y + h, w, 6);
+
+    // Plank body
+    const grad = ctx.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, "#a67549");
+    grad.addColorStop(0.55, "#7d5330");
+    grad.addColorStop(1, "#4d321c");
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, w, h);
+
+    // Plank bevel highlight
+    ctx.fillStyle = "rgba(242, 212, 166, 0.38)";
+    ctx.fillRect(x, y, w, 2.5);
+
+    ctx.strokeStyle = "#362213";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x, y, w, h);
+  }
+
+  function drawRopeLashing(x, y) {
+    ctx.strokeStyle = "#c9a66b";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x - 7, y - 4);
+    ctx.lineTo(x + 7, y + 4);
+    ctx.moveTo(x + 7, y - 4);
+    ctx.lineTo(x - 7, y + 4);
+    ctx.stroke();
+  }
+
+  function drawPigmentPot(x, groundY, pigmentColor) {
+    // Pot rim shadow
+    ctx.fillStyle = "rgba(28, 19, 12, 0.3)";
+    ctx.beginPath();
+    ctx.ellipse(x, groundY + 1, 9, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Terracotta body
+    ctx.fillStyle = "#b55d3c";
+    ctx.beginPath();
+    ctx.moveTo(x - 7, groundY - 12);
+    ctx.lineTo(x + 7, groundY - 12);
+    ctx.lineTo(x + 5, groundY);
+    ctx.lineTo(x - 5, groundY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Pigment top
+    ctx.fillStyle = pigmentColor;
+    ctx.beginPath();
+    ctx.ellipse(x, groundY - 12, 7, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Small brush sticking out
+    ctx.strokeStyle = "#3d2817";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(x + 2, groundY - 12);
+    ctx.lineTo(x + 8, groundY - 24);
+    ctx.stroke();
+  }
+
+  function drawCornerMedallion(x, y) {
+    const r = Math.min(20, Math.max(12, state.width * 0.024));
+    ctx.save();
+    ctx.fillStyle = "#2d4e6b";
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#d9b763";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // 8-point gold rosette star
+    ctx.fillStyle = "#e2c275";
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.ellipse(
+        x + Math.cos(a) * r * 0.42,
+        y + Math.sin(a) * r * 0.42,
+        r * 0.22,
+        r * 0.09,
+        a,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    ctx.fillStyle = "#b5543a";
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.18, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -278,18 +632,19 @@
   }
 
   function render() {
-    drawPlasterBackground();
+    drawDomeArchitecture();
+    drawScaffold();
     drawBrassCaliper();
 
     if (state.mode === "playing") {
       ctx.save();
-      ctx.fillStyle = "rgba(44, 36, 29, 0.72)";
+      ctx.fillStyle = "rgba(247, 238, 219, 0.9)";
       ctx.font = 'italic 14px Georgia, "Times New Roman", serif';
       ctx.textAlign = "center";
       ctx.fillText(
-        "Canvas initialized — move pointer to adjust caliper span",
+        "Move pointer to adjust brass caliper span across the dome",
         state.width * 0.5,
-        state.height - 28
+        state.height * 0.84 + 34
       );
       ctx.restore();
     }
@@ -311,6 +666,7 @@
   // Initialize
   // ---------------------------------------------------------------------------
   function init() {
+    buildPlasterPattern();
     resizeCanvas();
     bindEvents();
     updateHUD();
