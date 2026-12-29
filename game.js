@@ -86,6 +86,7 @@
     dryTimeMax: 60,
     dryTimeLeft: 60,
     level: 1,
+    activeLane: "left", // "left" | "right" in Level 2
     level2Unlocked: false,
     maxMistakes: 3,
     levelQueue: [],
@@ -212,7 +213,12 @@
       timerEl.classList.toggle("warning", secs <= 15);
     }
     if (processBtn) {
-      const hasWaiting = state.parts.some((pt) => pt.waiting && !pt.checked);
+      const hasWaiting = state.parts.some(
+        (pt) =>
+          pt.waiting &&
+          !pt.checked &&
+          (state.level !== 2 || pt.lane === state.activeLane)
+      );
       processBtn.disabled =
         state.mode !== "playing" || state.levelDone || !hasWaiting;
     }
@@ -255,9 +261,18 @@
     updateHUD();
   }
 
+  function setActiveLane(lane) {
+    if (state.level !== 2) return;
+    state.activeLane = lane;
+    state.caliper.pivotX = lane === "left" ? state.width * 0.3 : state.width * 0.7;
+    updateHUD();
+  }
+
   function startLevel(levelNum) {
     state.mode = "playing";
     state.level = levelNum;
+    state.activeLane = "left";
+    state.caliper.pivotX = levelNum === 2 ? state.width * 0.3 : state.width * 0.5;
     state.score = 0;
     state.precision = null;
     state.mistakes = 0;
@@ -372,7 +387,16 @@
         state.player.facing = pos.x >= state.player.x ? 1 : -1;
         state.ripples.push({ x: pos.x, y: pos.y, life: 0, maxLife: 0.45 });
 
-        // If a part is waiting at the caliper, clicking processes it
+        // In Level 2, clicking switches to that lane first if different
+        if (state.level === 2) {
+          const clickedLane = pos.x < state.width * 0.5 ? "left" : "right";
+          if (clickedLane !== state.activeLane) {
+            setActiveLane(clickedLane);
+            return;
+          }
+        }
+
+        // If a part is waiting in the active lane, clicking processes it
         processWaitingPart();
       }
     });
@@ -407,6 +431,16 @@
       }
       if (key === "q" || key === "[") state.keys.shrink = true;
       if (key === "e" || key === "]") state.keys.grow = true;
+      if (state.level === 2 && state.mode === "playing") {
+        if (event.key === "Tab") {
+          event.preventDefault();
+          setActiveLane(state.activeLane === "left" ? "right" : "left");
+        } else if (key === "1") {
+          setActiveLane("left");
+        } else if (key === "2") {
+          setActiveLane("right");
+        }
+      }
     });
 
     window.addEventListener("keyup", (event) => {
@@ -552,7 +586,9 @@
             ? state.width * 0.7
             : state.width * 0.5;
 
-      state.caliper.pivotX = laneX;
+      if (!isL2) {
+        state.caliper.pivotX = laneX;
+      }
 
       state.parts.push({
         x: laneX,
@@ -576,7 +612,12 @@
   }
 
   function processWaitingPart() {
-    const part = state.parts.find((pt) => pt.waiting && !pt.checked);
+    const part = state.parts.find(
+      (pt) =>
+        pt.waiting &&
+        !pt.checked &&
+        (state.level !== 2 || pt.lane === state.activeLane)
+    );
     if (!part) return;
 
     const tipY = getCaliperTipY();
@@ -644,13 +685,14 @@
     if (state.mode !== "playing") return;
 
     state.spawnTimer -= dt;
+    const maxActive = state.level === 2 ? 2 : 1;
     if (
       !state.levelDone &&
       state.spawnTimer <= 0 &&
-      state.parts.filter((pt) => !pt.checked).length === 0
+      state.parts.filter((pt) => !pt.checked).length < maxActive
     ) {
       spawnPart();
-      state.spawnTimer = 1.6;
+      state.spawnTimer = state.level === 2 ? 1.4 : 1.6;
     }
 
     const tipY = getCaliperTipY();
@@ -985,12 +1027,31 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Lane header banners
+      // Lane header banners & active lane highlight
+      const leftActive = state.activeLane === "left";
+      ctx.fillStyle = leftActive
+        ? "rgba(226, 194, 117, 0.14)"
+        : "rgba(226, 194, 117, 0.0)";
+      ctx.fillRect(leftPostX, height * 0.16, width * 0.5 - leftPostX, lowerDeckY - height * 0.16);
+      ctx.fillStyle = !leftActive
+        ? "rgba(226, 194, 117, 0.14)"
+        : "rgba(226, 194, 117, 0.0)";
+      ctx.fillRect(width * 0.5, height * 0.16, rightPostX - width * 0.5, lowerDeckY - height * 0.16);
+
       ctx.font = '700 11px Georgia, "Times New Roman", serif';
       ctx.textAlign = "center";
-      ctx.fillStyle = "rgba(247, 238, 219, 0.9)";
-      ctx.fillText("LANE A · LEFT", width * 0.3, height * 0.19);
-      ctx.fillText("LANE B · RIGHT", width * 0.7, height * 0.19);
+      ctx.fillStyle = leftActive ? "#f5d79b" : "rgba(247, 238, 219, 0.55)";
+      ctx.fillText(
+        leftActive ? "▶ LANE A · LEFT [1]" : "LANE A · LEFT [1]",
+        width * 0.3,
+        height * 0.19
+      );
+      ctx.fillStyle = !leftActive ? "#f5d79b" : "rgba(247, 238, 219, 0.55)";
+      ctx.fillText(
+        !leftActive ? "▶ LANE B · RIGHT [2]" : "LANE B · RIGHT [2]",
+        width * 0.7,
+        height * 0.19
+      );
       ctx.restore();
     }
 
