@@ -279,6 +279,9 @@
         state.player.interactTimer = 0.28;
         state.player.facing = pos.x >= state.player.x ? 1 : -1;
         state.ripples.push({ x: pos.x, y: pos.y, life: 0, maxLife: 0.45 });
+
+        // If a part is waiting at the caliper, clicking processes it
+        processWaitingPart();
       }
     });
 
@@ -292,8 +295,12 @@
 
     window.addEventListener("keydown", (event) => {
       const key = event.key.toLowerCase();
-      if (event.key === "Enter" && state.mode === "menu") {
-        startGame();
+      if (event.key === "Enter") {
+        if (state.mode === "menu") {
+          startGame();
+        } else if (state.mode === "playing") {
+          processWaitingPart();
+        }
         return;
       }
       if (key === "r") {
@@ -443,17 +450,18 @@
   function spawnPart() {
     if (state.levelQueue.length > 0) {
       const next = state.levelQueue.shift();
-      const clampedW = clampCaliper(next.width);
+      const clampedW = Math.round(clampCaliper(next.width) / 10) * 10;
       state.parts.push({
         x: state.caliper.pivotX,
         y: state.height * 0.14,
-        vy: Math.max(46, state.height * 0.085), // Calm beginner descent speed
+        vy: Math.max(52, state.height * 0.1),
         width: clampedW,
         height: 30,
-        tolerance: next.tolerance,
+        tolerance: 0, // Exact width matching
         kind: next.kind,
+        waiting: false,
         checked: false,
-        result: null,
+        result: null, // "match" | "wide" | "narrow"
         fade: 1,
       });
       return;
@@ -461,6 +469,57 @@
 
     state.levelDone = true;
     state.guideMessage = `Level 1 Complete! Score ${state.score} · Precision ${state.precision ?? 0}% · Press R to replay`;
+  }
+
+  function processWaitingPart() {
+    const part = state.parts.find((pt) => pt.waiting && !pt.checked);
+    if (!part) return;
+
+    const tipY = getCaliperTipY();
+    const measured = Math.round(state.caliper.targetSpan);
+    const diff = measured - part.width;
+
+    part.waiting = false;
+    part.checked = true;
+    state.totalChecked += 1;
+
+    if (diff === 0) {
+      part.result = "match";
+      state.totalMatched += 1;
+      state.score += 15;
+      state.feedback.push({
+        x: part.x,
+        y: tipY - 22,
+        text: `SUCCESS! EXACT MATCH (${part.width} px)`,
+        color: "#2e7d4f",
+        life: 0,
+        maxLife: 1.2,
+      });
+      state.ripples.push({ x: part.x, y: tipY, life: 0, maxLife: 0.55 });
+    } else {
+      part.result = diff > 0 ? "wide" : "narrow";
+      const sign = diff > 0 ? `+${diff}` : `${diff}`;
+      state.feedback.push({
+        x: part.x,
+        y: tipY - 22,
+        text: `INCORRECT! Target ${part.width} px (${sign} px)`,
+        color: "#b5543a",
+        life: 0,
+        maxLife: 1.35,
+      });
+    }
+
+    state.precision = Math.round((state.totalMatched / state.totalChecked) * 100);
+    if (state.levelQueue.length > 0) {
+      state.guideMessage =
+        part.result === "match"
+          ? `Exact match! ${state.levelQueue.length} part(s) remaining`
+          : `Mismatch — adjust carefully with − / + or Q / E · ${state.levelQueue.length} left`;
+    } else {
+      state.levelDone = true;
+      state.guideMessage = `Level 1 Complete! Score ${state.score} · Precision ${state.precision}% · Press R to replay`;
+    }
+    updateHUD();
   }
 
   function updateParts(dt) {
@@ -473,65 +532,27 @@
       state.parts.filter((pt) => !pt.checked).length === 0
     ) {
       spawnPart();
-      state.spawnTimer = 1.9;
+      state.spawnTimer = 1.6;
     }
 
     const tipY = getCaliperTipY();
-    const currentSpan = state.caliper.span;
 
     for (let i = state.parts.length - 1; i >= 0; i--) {
       const part = state.parts[i];
-      part.y += part.vy * dt;
 
-      // Collision check when part passes through the brass caliper tips
-      if (!part.checked && part.y + part.height * 0.5 >= tipY) {
-        part.checked = true;
-        const diff = currentSpan - part.width;
-        const absDiff = Math.abs(diff);
-
-        state.totalChecked += 1;
-
-        if (absDiff <= part.tolerance) {
-          part.result = "match";
-          state.totalMatched += 1;
-          const accuracyBonus = Math.round((1 - absDiff / part.tolerance) * 5);
-          state.score += 10 + accuracyBonus;
-          state.feedback.push({
-            x: part.x,
-            y: tipY - 18,
-            text: `SORTED! (${Math.round(absDiff)}px off)`,
-            color: "#2e7d4f",
-            life: 0,
-            maxLife: 1.05,
-          });
-          state.ripples.push({ x: part.x, y: tipY, life: 0, maxLife: 0.5 });
-        } else {
-          part.result = diff > 0 ? "wide" : "narrow";
-          state.feedback.push({
-            x: part.x,
-            y: tipY - 18,
-            text: diff > 0 ? `TOO WIDE (+${Math.round(absDiff)}px)` : `TOO NARROW (-${Math.round(absDiff)}px)`,
-            color: "#b5543a",
-            life: 0,
-            maxLife: 1.15,
-          });
+      if (!part.checked && !part.waiting) {
+        part.y += part.vy * dt;
+        // Pause at caliper tips so player can adjust width before processing
+        if (part.y >= tipY - part.height * 0.5) {
+          part.y = tipY - part.height * 0.5;
+          part.waiting = true;
+          state.guideMessage = `Match ${part.width} px exactly, then Click or press Enter to process`;
         }
-
-        state.precision = Math.round((state.totalMatched / state.totalChecked) * 100);
-        if (state.levelQueue.length > 0) {
-          state.guideMessage =
-            part.result === "match"
-              ? `Great match! ${state.levelQueue.length} beginner part(s) remaining`
-              : `Adjust closer with Q / E or Scroll · ${state.levelQueue.length} left`;
-        } else {
-          state.levelDone = true;
-          state.guideMessage = `Level 1 Complete! Score ${state.score} · Precision ${state.precision}% · Press R to replay`;
-        }
-        updateHUD();
-      }
-
-      if (part.checked) {
-        part.fade -= dt * 1.9;
+      } else if (part.waiting && !part.checked) {
+        part.y = tipY - part.height * 0.5;
+      } else if (part.checked) {
+        part.y += part.vy * 0.65 * dt;
+        part.fade -= dt * 1.8;
         if (part.fade <= 0 || part.y > state.height * 0.84) {
           state.parts.splice(i, 1);
         }
@@ -1198,12 +1219,16 @@
         }
       }
 
-      // Required width & tolerance label
+      // Required exact width label
       ctx.fillStyle = part.kind === "mosaic" ? "#fff8e8" : "#2c241d";
       ctx.font = '700 12px Georgia, "Times New Roman", serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(`${part.width} ±${part.tolerance} px`, part.x, part.y + 0.5);
+      ctx.fillText(
+        part.waiting ? `${part.width} px · CHECK` : `${part.width} px · EXACT`,
+        part.x,
+        part.y + 0.5
+      );
     }
     ctx.restore();
   }
